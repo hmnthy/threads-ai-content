@@ -373,6 +373,10 @@ Không dùng khối bar biểu đồ thu nhỏ, không dùng khung chữ nhật 
   nghĩa dưới pitch hero landing (Thy 2026-11-20: không lấn câu hỏi / pitch).
 - **Nhóm nút bật/tắt** — `ToggleGroup` (`AppBlock.tsx`), một kiểu cho mọi trang: chọn = viền + nền amber nhạt, chưa chọn
   = viền mảnh + nền trắng, 13px w600 (mono 12.5px khi nhãn là số như `30d`), vùng chạm 44px, `aria-pressed`.
+- **Thanh kéo một giá trị** — `RangeSlider` (`AppBlock.tsx`, RAG PR 3b 2026-12-01): `<input type="range">` gốc của trình
+  duyệt (bàn phím, trình đọc màn hình, cảm ứng có sẵn), cao 44px (C4), màu amber-600 (`accent-color`); nhãn nghĩa bằng
+  lời thường 13px bên trái, giá trị mono 12.5px w600 bên phải cùng dòng (cũng là `aria-valuetext`). Giá trị nguyên —
+  trang đổi sang số hiện. Thanh 2 đầu của Overview vẫn là timeline brush §5.
 - **Số của cửa sổ thời gian (Overview)** — dải hero gradient (số chính) + hộp Key numbers của khối (§3b K). Dải KPI 6 số
   cũ đã bỏ (2026-10-31): lặp số của dải hero.
 - **Metric card** — 6 index trong lưới 3 cột. Tên là heading vai box-title 17px, badge trạng thái, công thức mono, một

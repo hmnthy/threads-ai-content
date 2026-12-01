@@ -4,6 +4,7 @@
 import { PENDING_CONTEXT, PENDING_TRANSFORMED } from "./ragDemo/demoFile.ts";
 import type { DemoFile, Question, Way } from "./ragDemo/demoFile.ts";
 import type { Outcome } from "./ragDemo/answer.ts";
+import { BM25_SLIDERS } from "./ragDemo/bm25.ts";
 import { cosineOf } from "./ragDemo/filters.ts";
 import type { Rerank } from "./ragDemo/rerank.ts";
 import type { Retriever, RetrievalStatus, Transform } from "./ragDemo/retrieve.ts";
@@ -524,6 +525,55 @@ export const RETRIEVERS_SHOWN: Record<Retriever, string> = {
   dense: "Dense (meaning)",
   hybrid: "Hybrid (both, fused)",
 };
+
+// Thanh kéo k1 / b của BM25 (RAG PR 3b, ADR-0038 D2, hợp đồng `UI-0038-bm25-controls`: mỗi thanh có nghĩa bằng lời
+// thường + mặc định + nguồn, một câu nói tác động). Số hiện = vị trí nguyên / 100: phép chia làm tròn đúng nên chuỗi
+// ngắn nhất của JS ra đúng số thập phân ("1.2", "0.75", "0.05"), không cần toFixed
+export function sliderNumber(hundredths: number): string {
+  return String(hundredths / 100);
+}
+
+// Bộ tìm có BM25 tham gia → mới hiện 2 thanh kéo (Dense không dùng k1 / b)
+export function usesBm25(retriever: Retriever): boolean {
+  return retriever !== "dense";
+}
+
+// Nhãn cùng chiều với thanh kéo (review vòng 1: "how fast … stop" đọc ngược — k1 lớn = lặp lại cộng điểm LÂU hơn;
+// b không chỉ phạt đoạn dài mà còn nâng đoạn ngắn hơn trung bình)
+export const BM25_SLIDER_LABELS = {
+  k1: "k1: how long repeats of a word keep adding score",
+  b: "b: how much passage length counts",
+} as const;
+
+// Ý nghĩa 2 tham số cho Method (một mục riêng, không dồn vào đoạn BM25 — luật ≤ 3 câu mỗi đoạn)
+export const BM25_PARAMS_METHOD =
+  "k1 sets how long extra repeats of a word keep adding score: the higher it is, the longer they count; at 0 a word counts once however often it appears, and b then has no effect. b sets how much passage length counts: passages longer than average lose score and shorter ones gain; at 0 length is ignored, at 1 the adjustment follows the passage’s length relative to the average in full.";
+
+// Dòng chú thích công thức BM25: giá trị đang dùng; câu "as set with the sliders above" chỉ đúng khi thanh kéo đang hiện
+// (review vòng 1: chọn Dense thì thanh kéo ẩn nhưng Method vẫn ghi "as set above")
+export function bm25ParamsLine(k1: number, b: number, retriever: Retriever): string {
+  const where = usesBm25(retriever)
+    ? "as set with the sliders above"
+    : "kept from the sliders, which appear with BM25 or Hybrid";
+  const defaults = `${sliderNumber(BM25_SLIDERS.k1.start)} and ${sliderNumber(BM25_SLIDERS.b.start)}`;
+  return `k_1 = ${sliderNumber(k1)}, b = ${sliderNumber(b)} (${where}; Lucene’s defaults are ${defaults}; Lucene’s form, without the (k_1 + 1) factor, which does not change the order)`;
+}
+
+// Số đo 2026-12-01 (script `data/rag_demo/measure/k1b_grid.mjs`, file demo định dạng 3 sha256 2b7c46f4e064): mọi vị trí
+// của 2 thanh kéo (61 × 21) × 10 câu hỏi, BM25 thuần, không biến đổi câu hỏi, câu ngữ cảnh tắt, so với 1,2 / 0,75, từng
+// cách chia. Hạng đáp án đúng (giữa khoảng hạng) đổi ở 4,0 % (recursive 500) tới 12,5 % (semantic) số ô có đáp án
+// (11.529 ô mỗi cách, câu 10 không có đáp án), xa nhất 12 bậc (Q7, semantic, k1 1,9 / b 1: hạng 16 → 4); thứ tự top 5
+// đổi ở 40,7 % (fixed 500) tới 81,5 % (semantic) số ô (12.810). Khác số ADR-0038 (đo trên đoạn đại diện trước khi có
+// cách chia thật — ADR đã ghi rủi ro này): đổi k1 1,2 → 1,5 giữ thứ tự top 5 ở 3–8 / 10 câu tuỳ cách chia, không phải 8–9.
+export const BM25_SLIDER_NOTE =
+  "Defaults: k1 = 1.2 and b = 0.75, the defaults of the Lucene search library. Moving them often reorders the top 5 but seldom moves the correct answer; the limits below give the measured shares.";
+
+// Review vòng 1 (lỗi chặn): mẫu số của hạng đáp án là 9 câu có đáp án (câu 10 không có), không phải 10 câu; tách điều
+// kiện đo và kết quả thành 2 dòng Limits (một câu một ý)
+export const BM25_SLIDER_LIMITS = [
+  "The k1 and b sliders were measured on Dec 1, 2026 against the defaults, over all 1,281 slider positions (61 × 21; the ranges and the 0.05 step are a design choice), with BM25 alone, no rewrite and the context sentence off.",
+  "For the 9 questions that have a correct answer, its rank changed in 4% to 13% of the 11,529 question–position cases, depending on the chunking method, by at most 12 ranks; for all 10 questions, the order of the first 5 passages changed in 41% to 82% of cases.",
+] as const;
 
 export const RERANKS_SHOWN: Record<Rerank, string> = {
   none: "No reranking",

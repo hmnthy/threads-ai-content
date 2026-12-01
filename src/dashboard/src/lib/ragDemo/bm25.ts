@@ -91,8 +91,15 @@ export function bm25Params(k1Hundredths: number, bHundredths: number): Bm25Param
   return { k1: slider(k1Hundredths, 0, 300).value, b: b.value, oneMinusB: b.complement };
 }
 
+// 2 thanh kéo của trang (RAG PR 3b, ADR-0038 D2): vị trí nguyên, giá trị = vị trí / 100. Khoảng + bước là lựa chọn
+// thiết kế của ADR-0041 Luật chung 5 (k1 0–3, b 0–1, bước 0,05); `start` = vị trí của BM25_K1, BM25_B.
+export const BM25_SLIDERS = {
+  k1: { min: 0, max: 300, step: 5, start: 120 },
+  b: { min: 0, max: 100, step: 5, start: 75 },
+} as const;
+
 // Vị trí thanh kéo của BM25_K1, BM25_B (test kiểm hai cách viết ra cùng số).
-export const DEFAULT_BM25 = bm25Params(120, 75);
+export const DEFAULT_BM25 = bm25Params(BM25_SLIDERS.k1.start, BM25_SLIDERS.b.start);
 
 // Tử số không có (k1 + 1), bằng đúng điểm `bm25s` `method="lucene"` (ADR-0038 D1).
 export function scoreDocs(index: Bm25Index, query: string[], params: Bm25Params): number[] {

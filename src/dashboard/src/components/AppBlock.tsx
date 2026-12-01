@@ -193,6 +193,51 @@ export function ToggleGroup<K extends string>({
   );
 }
 
+// Thanh kéo một giá trị — MỘT kiểu cho mọi trang (design-system §6; RAG PR 3b: k1 / b của BM25). `<input type="range">`
+// gốc của trình duyệt: bàn phím (mũi tên, Home / End), trình đọc màn hình và cảm ứng có sẵn, không tự viết như tay cầm
+// 2 đầu của `TimelineBrush`. Vùng chạm là khung của chính input (C4: cao 44px). Giá trị nguyên (VD phần trăm của
+// ADR-0041 Luật chung 5); trang tự đổi sang số hiện qua `valueText` (chữ mono cạnh nhãn + `aria-valuetext`).
+// Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function RangeSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  valueText,
+  onChange,
+}: {
+  label: string; // nhãn hiện, cũng là tên cho trình đọc màn hình
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  valueText: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className={TYPE.note}>{label}</span>
+        {/* giá trị nằm trong <label> → không ẩn thì thành một phần tên, trình đọc màn hình đọc 2 lần (aria-valuetext) */}
+        <span aria-hidden="true" className={`${TYPE.mono} shrink-0 whitespace-nowrap font-semibold text-text-primary`}>
+          {valueText}
+        </span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuetext={valueText}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="h-11 w-full cursor-pointer accent-amber-600"
+      />
+    </label>
+  );
+}
+
 // Chữ gốc của 1 content unit (tiếng Việt / Pháp) không bao giờ đứng một mình (B2): dòng ngữ cảnh tiếng Anh nằm TRÊN
 // chữ gốc, tiếng Anh đứng trước trong dòng, rồi "original language" (Thy 2026-11-01: người đọc tiếng Anh gặp ngữ cảnh
 // trước, không phải đọc qua 5–9 dòng tiếng Việt). `topic`: tên topic; null = không thuộc topic nào trong lần gom cụm mới

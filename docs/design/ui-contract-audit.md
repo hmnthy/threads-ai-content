@@ -872,3 +872,26 @@ Limits khối 06 thêm HyDE-BM25 là biến thể + expand chọn sau khi xem h�
   queries" sai nhẹ khi No rewrite; **luật máy đề xuất (2 reviewer):** `[[forbid]]` "every step searches with" /
   "share(s) no word with (the|this) question" ngoài `ragPage.ts`, hoặc test so câu khối 05 với `subQueries` của cả 7
   lựa chọn; `ux-shots` thêm lượt chụp có lựa chọn khác mặc định (Expand, Decompose) — Thy chọn khi nào làm.
+
+### `/rag-pipeline` PR 3b — câu hỏi tự gõ + k1 / b + tô sáng chỗ khớp (thẻ Thy duyệt 2026-12-01)
+
+Thẻ *Trong / Ngoài / Xong khi*: `docs/status.md` mục Next 0a. Thy chọn 2026-12-01 (cả 4 qua câu hỏi, 3 theo khuyến
+nghị của Claude):
+1. **Bước bị tắt với câu tự gõ** (Dense, Hybrid, khối 06, rerank): ẩn nút + một câu lý do, như "No chunking" — lý do: không
+   sửa `ToggleGroup` dùng chung mọi trang. **Lệch hợp đồng** `UI-0037-free-query-bm25-only` (cột "Lựa chọn bị tắt vẫn
+   hiện, kèm một câu vì sao") — Claude đề xuất trước khi đọc hợp đồng; hỏi lại Thy trước commit 2.
+2. **Tô sáng**: chỉ tô từ khớp, không bảng điểm góp từng từ (lý do: đủ lời hứa ADR-0037 D4, tránh PR phình; bảng
+   "vì sao hạng này" có thể thành PR sau).
+3. **k1 / b** ở khối 07 cạnh bộ chọn Retrieval, chỉ hiện khi BM25 tham gia (lý do: kéo là thấy bảng xếp hạng đổi ngay bên
+   dưới; trong Method thì xa bảng).
+4. **NIT PR 3a**: nhóm liên quan trục mới **và cả nhóm chữ khối 06** (Thy chọn rộng hơn khuyến nghị "chỉ trục mới" →
+   ước lượng ~4 commit thay vì ~3).
+
+**Số đo tác động k1 / b (2026-12-01, script `data/rag_demo/measure/k1b_grid.mjs`, engine thật, file định dạng 3)**: mọi
+vị trí 2 thanh kéo (61 × 21) × 10 câu × 7 cách chia, BM25 thuần, không biến đổi, câu ngữ cảnh tắt, so với 1,2 / 0,75.
+Hạng đáp án (giữa khoảng hạng) đổi ở 4,0 % (recursive 500) → 12,5 % (semantic) số ô có đáp án (11.529 ô mỗi cách), xa
+nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi ở 40,7 % (fixed 500) → 81,5 % (semantic) số ô
+(12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
+trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
+"Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
+chung chung; ADR không sửa (Accepted), số mới ở đây + `ragPage.ts:568#BM25_SLIDER_NOTE`.

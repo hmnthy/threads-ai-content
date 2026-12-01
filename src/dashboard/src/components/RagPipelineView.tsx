@@ -3,12 +3,14 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import {
+  ActionButton,
   AnswerRow,
   ControlLabel,
   H,
   Legend,
   LoadError,
   MethodSection,
+  RangeSlider,
   Section,
   SubSection,
   ToggleGroup,
@@ -21,6 +23,7 @@ import { TermGroups, type TermGroup } from "@/components/TermGlossary";
 import { getRagDemoFile } from "@/lib/api";
 import { count } from "@/lib/landing";
 import { goldAnswer, type GoldAnswer } from "@/lib/ragDemo/answer.ts";
+import { BM25_SLIDERS, bm25Params } from "@/lib/ragDemo/bm25.ts";
 import {
   LLM_MAX_SCORE,
   parseDemoFile,
@@ -45,7 +48,14 @@ import {
 import type { Row } from "@/lib/ragDemo/rank.ts";
 import {
   answerSentence,
+  BM25_PARAMS_METHOD,
+  BM25_SLIDER_LABELS,
+  BM25_SLIDER_LIMITS,
+  BM25_SLIDER_NOTE,
+  bm25ParamsLine,
   characterCount,
+  sliderNumber,
+  usesBm25,
   chunkingAnswer,
   chunkStats,
   CONTEXT_SHOWN,
@@ -103,6 +113,8 @@ import {
 // hai lựa chọn riêng dễ khiến người xem đọc đoạn của cách A nhưng kết quả tìm là cách B. Cả 2 khối hiện cùng bộ nút
 // (`ChunkingControls`) trỏ vào cùng một state.
 // RAG PR 3a: thêm `transform` (khối 06 Pre-retrieval) — cũng một state dùng chung với khối kết quả, như D2
+// RAG PR 3b: thêm `k1`, `b` = VỊ TRÍ nguyên của 2 thanh kéo (giá trị = vị trí / 100, ADR-0041 Luật chung 5); giữ nguyên
+// khi đổi sang Dense (thanh kéo ẩn) để quay lại BM25 / Hybrid thấy đúng vị trí cũ
 type Settings = {
   question: number;
   way: Way;
@@ -110,9 +122,12 @@ type Settings = {
   transform: Transform;
   retriever: Retriever;
   rerank: Rerank;
+  k1: number;
+  b: number;
 };
 
-// Mặc định khi mở trang (ADR-0041): câu 1, recursive 500, câu ngữ cảnh tắt, không biến đổi, hybrid RRF, chưa rerank
+// Mặc định khi mở trang (ADR-0041): câu 1, recursive 500, câu ngữ cảnh tắt, không biến đổi, hybrid RRF, chưa rerank,
+// k1 = 1,2 / b = 0,75
 const START: Settings = {
   question: 1,
   way: DEFAULT_PIPELINE.way,
@@ -120,6 +135,8 @@ const START: Settings = {
   transform: DEFAULT_PIPELINE.transform,
   retriever: DEFAULT_PIPELINE.retriever,
   rerank: DEFAULT_PIPELINE.rerank,
+  k1: BM25_SLIDERS.k1.start,
+  b: BM25_SLIDERS.b.start,
 };
 
 const K = DEFAULT_PIPELINE.topK;
@@ -214,6 +231,7 @@ export function RagPipelineView() {
       transform: settings.transform,
       retriever: settings.retriever,
       rerank: settings.rerank,
+      bm25: bm25Params(settings.k1, settings.b),
     };
     return runPipeline(demo, index, { question }, config);
   }, [
@@ -225,6 +243,8 @@ export function RagPipelineView() {
     settings.transform,
     settings.retriever,
     settings.rerank,
+    settings.k1,
+    settings.b,
   ]);
 
   if (failed) {
@@ -408,6 +428,8 @@ function PassagesBlock({
             onChange={(retriever) => update({ retriever })}
           />
         </Control>
+        {/* RAG PR 3b (Thy chọn 2026-12-01): k1 / b cạnh bộ chọn Retrieval, chỉ khi BM25 tham gia (BM25 / Hybrid) */}
+        {usesBm25(settings.retriever) ? <Bm25Sliders settings={settings} update={update} /> : null}
         <Control label={`Reranking (rescores the top ${TOP_N_DEFAULT} passages; ${TOP_N_DEFAULT} is a design choice)`}>
           <ToggleGroup
             label="Reranking"
@@ -467,9 +489,11 @@ function PassagesBlock({
             formula: [
               "score(q, d) = Σ_(t ∈ q) IDF(t) · f(t, d) ÷ (f(t, d) + k_1 · (1 − b + b · |d| ÷ avgdl))",
               "IDF(t) = ln(1 + (N − n(t) + 0.5) ÷ (n(t) + 0.5))",
-              "f(t, d): count of word t in passage d · |d|: passage length in words · avgdl: average length · N: passages · n(t): passages containing t · k_1 = 1.2, b = 0.75 (Lucene defaults; Lucene’s form, without the (k_1 + 1) factor, which does not change the order)",
+              `f(t, d): count of word t in passage d · |d|: passage length in words · avgdl: average length · N: passages · n(t): passages containing t · ${bm25ParamsLine(settings.k1, settings.b, settings.retriever)}`,
             ],
           },
+          // RAG PR 3b: nghĩa của 2 thanh kéo — mục riêng (review vòng 1: đoạn BM25 đã quá 3 câu)
+          { title: "BM25 settings k1 and b", plain: BM25_PARAMS_METHOD },
           {
             title: "Dense similarity",
             // RAG PR 3a: file định dạng 3 có vector của đoạn kèm câu ngữ cảnh + của câu biến đổi; chữ câu ngữ cảnh ở
@@ -519,9 +543,42 @@ function PassagesBlock({
             : []),
           "The cross-encoder is run with a limit of 1,024 tokens per question–passage pair (a design choice; the model accepts more); every pair in this demo fits, so nothing is cut.",
           "With 19 content units, a different setup often moves the answer by only a few ranks; the page shows mechanisms, not which setup is best.",
+          ...BM25_SLIDER_LIMITS,
         ]}
       />
     </Section>
+  );
+}
+
+// 2 thanh kéo BM25 (RAG PR 3b, hợp đồng `UI-0038-bm25-controls`): nghĩa bằng lời thường ở nhãn, mặc định + nguồn + tác
+// động đo được ở câu dưới; nút về mặc định chỉ hiện khi đã kéo khỏi mặc định
+function Bm25Sliders({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  const moved = settings.k1 !== BM25_SLIDERS.k1.start || settings.b !== BM25_SLIDERS.b.start;
+  return (
+    <Control label="BM25 settings (k1 and b)">
+      <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+        {(["k1", "b"] as const).map((key) => (
+          <RangeSlider
+            key={key}
+            label={BM25_SLIDER_LABELS[key]}
+            value={settings[key]}
+            min={BM25_SLIDERS[key].min}
+            max={BM25_SLIDERS[key].max}
+            step={BM25_SLIDERS[key].step}
+            valueText={`${key} = ${sliderNumber(settings[key])}`}
+            onChange={(value) => update({ [key]: value })}
+          />
+        ))}
+      </div>
+      <p className={`m-0 ${TYPE.note}`}>{BM25_SLIDER_NOTE}</p>
+      {moved ? (
+        <div>
+          <ActionButton onClick={() => update({ k1: BM25_SLIDERS.k1.start, b: BM25_SLIDERS.b.start })}>
+            Reset to k1 = {sliderNumber(BM25_SLIDERS.k1.start)}, b = {sliderNumber(BM25_SLIDERS.b.start)}
+          </ActionButton>
+        </div>
+      ) : null}
+    </Control>
   );
 }
 

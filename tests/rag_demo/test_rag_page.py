@@ -741,3 +741,66 @@ def test_pipeline_answer_skips_statuses_without_steps(tmp_path: Path) -> None:
         "explained, 1 is planned for a later version and 1 is left out on purpose: this demo "
         "ranks source passages and writes no answer.",
     ]
+
+
+def test_slider_number_shows_the_decimal_of_each_position(tmp_path: Path) -> None:
+    # RAG PR 3b: số hiện cạnh thanh kéo k1 / b = vị trí / 100, không đuôi 0 thừa, không lỗi dấu phẩy
+    # động (0,05; 1,45 viết tay)
+    positions = [0, 5, 75, 100, 120, 145, 295, 300]
+    got = call(tmp_path, [{"fn": "sliderNumber", "args": [p]} for p in positions])
+    assert got == ["0", "0.05", "0.75", "1", "1.2", "1.45", "2.95", "3"]
+
+
+def test_bm25_sliders_show_only_when_bm25_takes_part(tmp_path: Path) -> None:
+    got = call(tmp_path, [{"fn": "usesBm25", "args": [r]} for r in ["bm25", "dense", "hybrid"]])
+    assert got == [True, False, True]
+
+
+def test_bm25_slider_copy_states_defaults_meaning_and_measured_effect(tmp_path: Path) -> None:
+    # Hợp đồng UI-0038-bm25-controls: mỗi thanh có nghĩa bằng lời thường + mặc định + nguồn + một
+    # câu tác động. Số tác động = số đo 2026-12-01 (viết tay, đo bằng script, không đọc từ hàm)
+    labels, note, limits, method = call(
+        tmp_path,
+        [
+            {"const": "BM25_SLIDER_LABELS"},
+            {"const": "BM25_SLIDER_NOTE"},
+            {"const": "BM25_SLIDER_LIMITS"},
+            {"const": "BM25_PARAMS_METHOD"},
+        ],
+    )
+    # Nhãn cùng chiều với thanh kéo (review vòng 1: "how fast … stop" đọc ngược chiều k1)
+    assert labels == {
+        "k1": "k1: how long repeats of a word keep adding score",
+        "b": "b: how much passage length counts",
+    }
+    assert "k1 = 1.2 and b = 0.75" in note and "Lucene" in note
+    assert "seldom moves the correct answer" in note
+    # Mẫu số của hạng đáp án = 9 câu có đáp án × 1.281 vị trí (câu cũ ghi "10 questions")
+    assert len(limits) == 2
+    assert "1,281 slider positions (61 × 21" in limits[0] and "design choice" in limits[0]
+    for fact in [
+        "9 questions that have a correct answer",
+        "4% to 13% of the 11,529",
+        "at most 12 ranks",
+    ]:
+        assert fact in limits[1]
+    assert "all 10 questions, the order of the first 5 passages changed in 41% to 82%" in limits[1]
+    # k1 = 0: tử và mẫu cùng thành f → b hết tác dụng; b nâng đoạn ngắn, không chỉ phạt đoạn dài
+    assert "b then has no effect" in method
+    assert "longer than average lose score and shorter ones gain" in method
+
+
+def test_bm25_formula_line_says_as_set_above_only_when_sliders_show(tmp_path: Path) -> None:
+    # Review vòng 1 (lỗi chặn): chọn Dense thì thanh kéo ẩn, dòng công thức không được trỏ "above"
+    got = call(
+        tmp_path,
+        [{"fn": "bm25ParamsLine", "args": [125, 100, r]} for r in ["bm25", "hybrid", "dense"]],
+    )
+    tail = (
+        "Lucene’s defaults are 1.2 and 0.75; Lucene’s form, without the (k_1 + 1) factor, "
+        "which does not change the order)"
+    )
+    assert got[0] == got[1] == f"k_1 = 1.25, b = 1 (as set with the sliders above; {tail}"
+    assert got[2] == (
+        f"k_1 = 1.25, b = 1 (kept from the sliders, which appear with BM25 or Hybrid; {tail}"
+    )
