@@ -182,6 +182,55 @@ def test_answer_sentence_is_grammatical_for_every_outcome(tmp_path: Path) -> Non
     assert not any("at not found" in s for s in got)
 
 
+def test_answer_sentence_not_found_names_what_was_searched(tmp_path: Path) -> None:
+    # RAG PR 3b (code-reviewer vòng 1): luật máy ADR0037-searched-text không miễn ragPage.ts nữa, và
+    # nhánh not-found của `answerSentence` phải đổi theo trục — viết cứng lại "the question" thì đỏ
+    one = _question("single")
+    got = call(
+        tmp_path,
+        [
+            {"fn": "answerSentence", "args": [one, {"main": {"kind": "not-found"}}, 10, s]}
+            for s in ["queries", "question"]
+        ],
+    )
+    assert got == [
+        "The correct answer is not found: BM25 gives it a score of 0, because it shares no word "
+        "with any of the queries searched (block 06).",
+        "The correct answer is not found: BM25 gives it a score of 0, because it shares no word "
+        "with the question.",
+    ]
+
+
+def test_typed_limits_say_bm25_reads_the_original_text_not_the_translation(tmp_path: Path) -> None:
+    # copy + ux-reviewer vòng 1: placeholder từng mời gõ tiếng Anh; BM25 chỉ đọc chữ gốc
+    # (`chunkTexts`)
+    placeholder, limits = call(
+        tmp_path, [{"const": "TYPED_PLACEHOLDER"}, {"const": "TYPED_LIMITS"}]
+    )
+    assert "English" not in placeholder
+    # Lỗi bắt lần 2 (code + copy-reviewer vòng 2): câu "BM25 đọc gì" phải khớp `chunkTexts` — chữ
+    # gốc cộng câu ngữ cảnh khi bật, không bản dịch (hiện ở khối 07)
+    line = next(line for line in limits if "English translations" in line)
+    assert "plus its context sentence when that switch is on" in line
+    assert "never searches the English translations shown in block 07" in line
+    assert "the posts themselves use" not in line
+    # Lỗi vòng 3 (code + copy-reviewer): câu không dấu so với chỉ mục bỏ dấu, "can" khớp "cần" →
+    # không được tóm tắt "an English question matches only …" (Thy chọn bỏ câu đó 2026-12-01)
+    assert "matches only" not in line and "An English question" not in line
+
+
+def test_shown_note_counts_singular_plural_zero_and_ties(tmp_path: Path) -> None:
+    # Thy cho sửa ngay 2026-12-01: câu tự gõ hay ra 0 / 1 đoạn ("Only 1 passages were ranked")
+    got = call(tmp_path, [{"fn": "shownNote", "args": [n, 10]} for n in [0, 1, 7, 10, 12]])
+    assert got == [
+        "No passage was ranked, so none is shown.",
+        "Only 1 passage was ranked, fewer than the 10 the page shows (a design choice).",
+        "Only 7 passages were ranked, fewer than the 10 the page shows (a design choice).",
+        "The first 10 of the ranked list (a design choice).",
+        "The first 10 (a design choice), plus 2 tied with the 10th.",
+    ]
+
+
 def test_gold_rank_note_by_question_rule(tmp_path: Path) -> None:
     got = call(
         tmp_path,
@@ -539,12 +588,14 @@ def test_score_label_names_the_merged_rrf_score(tmp_path: Path) -> None:
 
 
 def test_ranked_note_names_the_queries_when_the_question_is_rewritten(tmp_path: Path) -> None:
+    # RAG PR 3b: tham số thứ 2 là trục "nguồn câu hỏi" (`Searched`), không còn true / false
     got = call(
         tmp_path,
         [
-            {"fn": "rankedNote", "args": ["bm25", True]},
-            {"fn": "rankedNote", "args": ["hybrid", True]},
-            {"fn": "rankedNote", "args": ["bm25", False]},
+            {"fn": "rankedNote", "args": ["bm25", "queries"]},
+            {"fn": "rankedNote", "args": ["hybrid", "queries"]},
+            {"fn": "rankedNote", "args": ["bm25", "question"]},
+            {"fn": "rankedNote", "args": ["bm25", "typed"]},
         ],
     )
     assert got[0] == (
@@ -552,6 +603,79 @@ def test_ranked_note_names_the_queries_when_the_question_is_rewritten(tmp_path: 
     )
     assert got[1].endswith("share a word with any of the queries searched (block 06).")
     assert got[2] == "BM25 leaves out passages that share no word with the question."
+    assert got[3] == "BM25 leaves out passages that share no word with your question."
+
+
+def test_searched_axis_picks_typed_then_rewritten_then_question(tmp_path: Path) -> None:
+    # Câu tự gõ luôn là "typed" (khối 06 tắt với câu tự gõ), câu cố định có biến đổi là "queries"
+    got = call(
+        tmp_path,
+        [
+            {"fn": "searchedOf", "args": [True, "none"]},
+            {"fn": "searchedOf", "args": [True, "expand"]},
+            {"fn": "searchedOf", "args": [False, "none"]},
+            {"fn": "searchedOf", "args": [False, "hyde"]},
+            {"fn": "emptyListSentence", "args": ["typed"]},
+            {"fn": "emptyListSentence", "args": ["queries"]},
+            {"fn": "outcomeText", "args": [{"kind": "not-found"}, 10, "queries"]},
+        ],
+    )
+    assert got[:4] == ["typed", "typed", "question", "queries"]
+    assert got[4] == "No passage shares a word with your question, so BM25 returns nothing."
+    assert got[5] == (
+        "No passage shares a word with any of the queries searched (block 06), "
+        "so BM25 returns nothing."
+    )
+    assert got[6] == (
+        "not found: BM25 gives it a score of 0, because it shares no word with any of the "
+        "queries searched (block 06)"
+    )
+
+
+def test_typed_question_copy_has_no_verdict_and_counts_passages(tmp_path: Path) -> None:
+    # ADR-0041 "Hạng của đáp án" mục 1: câu tự gõ không phán quyết; số đoạn đúng số ít / nhiều
+    verdict = (
+        "A typed question has no correct answer fixed in advance, so the page gives no verdict."
+    )
+    got = call(
+        tmp_path,
+        [
+            {"fn": "typedPassagesAnswer", "args": ["", 0]},
+            {"fn": "typedPassagesAnswer", "args": ["chủ nhà", 0]},
+            {"fn": "typedPassagesAnswer", "args": ["chủ nhà", 1]},
+            {"fn": "typedPassagesAnswer", "args": ["chủ nhà", 1234]},
+            {"fn": "typedQuestionAnswer", "args": [""]},
+            {"fn": "typedTransformAnswer", "args": ["chủ nhà"]},
+            {"const": "TYPED_MAX"},
+        ],
+    )
+    assert got[0] == "Type a question in block 05 to see what BM25 returns."
+    assert got[1] == (
+        f"No passage shares a word with your question, so BM25 returns nothing. {verdict}"
+    )
+    assert got[2] == f"BM25 ranks the 1 passage that shares a word with your question. {verdict}"
+    assert got[3] == (
+        f"BM25 ranks the 1,234 passages that share a word with your question. {verdict}"
+    )
+    assert got[4] == "Type a question in the box above, or pick one of the fixed questions."
+    assert got[5] == "Your question is searched as it is: one query, your own text."
+    assert got[6] == 200
+
+
+def test_typed_off_reason_names_each_step_and_the_fixed_count(tmp_path: Path) -> None:
+    # Hợp đồng UI-0037-free-query-bm25-only: lựa chọn bị tắt vẫn hiện, kèm một câu vì sao (chỉ tính
+    # sẵn cho câu hỏi cố định); số câu cố định lấy từ file (truyền 7, không viết cứng 10)
+    got = call(
+        tmp_path,
+        [
+            {"fn": "typedOffReason", "args": [step, 7]}
+            for step in ["retrieval", "transform", "rerank"]
+        ],
+    )
+    assert got[0].startswith("A typed question runs BM25 only: dense similarity needs")
+    assert got[1].startswith("A typed question is searched as it is: Claude Haiku wrote")
+    assert got[2].startswith("A typed question is not reranked: the cross-encoder and Claude Haiku")
+    assert all(text.endswith("for the 7 fixed questions only.") for text in got)
 
 
 FORMAT_2 = {"context": True, "transformed": True}
@@ -741,3 +865,66 @@ def test_pipeline_answer_skips_statuses_without_steps(tmp_path: Path) -> None:
         "explained, 1 is planned for a later version and 1 is left out on purpose: this demo "
         "ranks source passages and writes no answer.",
     ]
+
+
+def test_slider_number_shows_the_decimal_of_each_position(tmp_path: Path) -> None:
+    # RAG PR 3b: số hiện cạnh thanh kéo k1 / b = vị trí / 100, không đuôi 0 thừa, không lỗi dấu phẩy
+    # động (0,05; 1,45 viết tay)
+    positions = [0, 5, 75, 100, 120, 145, 295, 300]
+    got = call(tmp_path, [{"fn": "sliderNumber", "args": [p]} for p in positions])
+    assert got == ["0", "0.05", "0.75", "1", "1.2", "1.45", "2.95", "3"]
+
+
+def test_bm25_sliders_show_only_when_bm25_takes_part(tmp_path: Path) -> None:
+    got = call(tmp_path, [{"fn": "usesBm25", "args": [r]} for r in ["bm25", "dense", "hybrid"]])
+    assert got == [True, False, True]
+
+
+def test_bm25_slider_copy_states_defaults_meaning_and_measured_effect(tmp_path: Path) -> None:
+    # Hợp đồng UI-0038-bm25-controls: mỗi thanh có nghĩa bằng lời thường + mặc định + nguồn + một
+    # câu tác động. Số tác động = số đo 2026-12-01 (viết tay, đo bằng script, không đọc từ hàm)
+    labels, note, limits, method = call(
+        tmp_path,
+        [
+            {"const": "BM25_SLIDER_LABELS"},
+            {"const": "BM25_SLIDER_NOTE"},
+            {"const": "BM25_SLIDER_LIMITS"},
+            {"const": "BM25_PARAMS_METHOD"},
+        ],
+    )
+    # Nhãn cùng chiều với thanh kéo (review vòng 1: "how fast … stop" đọc ngược chiều k1)
+    assert labels == {
+        "k1": "k1: how long repeats of a word keep adding score",
+        "b": "b: how much passage length counts",
+    }
+    assert "k1 = 1.2 and b = 0.75" in note and "Lucene" in note
+    assert "seldom moves the correct answer" in note
+    # Mẫu số của hạng đáp án = 9 câu có đáp án × 1.281 vị trí (câu cũ ghi "10 questions")
+    assert len(limits) == 2
+    assert "1,281 slider positions (61 × 21" in limits[0] and "design choice" in limits[0]
+    for fact in [
+        "9 questions that have a correct answer",
+        "4% to 13% of the 11,529",
+        "at most 12 ranks",
+    ]:
+        assert fact in limits[1]
+    assert "all 10 questions, the order of the first 5 passages changed in 41% to 82%" in limits[1]
+    # k1 = 0: tử và mẫu cùng thành f → b hết tác dụng; b nâng đoạn ngắn, không chỉ phạt đoạn dài
+    assert "b then has no effect" in method
+    assert "longer than average lose score and shorter ones gain" in method
+
+
+def test_bm25_formula_line_says_as_set_above_only_when_sliders_show(tmp_path: Path) -> None:
+    # Review vòng 1 (lỗi chặn): chọn Dense thì thanh kéo ẩn, dòng công thức không được trỏ "above"
+    got = call(
+        tmp_path,
+        [{"fn": "bm25ParamsLine", "args": [125, 100, r]} for r in ["bm25", "hybrid", "dense"]],
+    )
+    tail = (
+        "Lucene’s defaults are 1.2 and 0.75; Lucene’s form, without the (k_1 + 1) factor, "
+        "which does not change the order)"
+    )
+    assert got[0] == got[1] == f"k_1 = 1.25, b = 1 (as set with the sliders above; {tail}"
+    assert got[2] == (
+        f"k_1 = 1.25, b = 1 (kept from the sliders, which appear with BM25 or Hybrid; {tail}"
+    )
