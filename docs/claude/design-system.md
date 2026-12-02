@@ -372,7 +372,13 @@ Không dùng khối bar biểu đồ thu nhỏ, không dùng khung chữ nhật 
   là lớp phụ ở mọi trang có nó: tông `DEFINITION_TONE` (`typeScale.ts`, chữ text-muted, cụm in đậm text-secondary), chung với dòng định
   nghĩa dưới pitch hero landing (Thy 2026-11-20: không lấn câu hỏi / pitch).
 - **Nhóm nút bật/tắt** — `ToggleGroup` (`AppBlock.tsx`), một kiểu cho mọi trang: chọn = viền + nền amber nhạt, chưa chọn
-  = viền mảnh + nền trắng, 13px w600 (mono 12.5px khi nhãn là số như `30d`), vùng chạm 44px, `aria-pressed`.
+  = viền mảnh + nền trắng, 13px w600 (mono 12.5px khi nhãn là số như `30d`), vùng chạm 44px, `aria-pressed`. Nút
+  **tắt** (`disabled`, RAG PR 3b 2026-12-01: lựa chọn không chạy được vẫn hiện — hợp đồng UI-0037-free-query-bm25-only):
+  viền đứt màu `--text-muted` 40 % + nền `--bg-surface` + chữ `--text-muted`, con trỏ "not allowed", không hover (nền
+  `--bg-sunken` + viền hairline quá giống nút thường — ux-reviewer 2026-12-01, C3); trang đặt một câu vì sao ngay
+  dưới nhóm.
+- **Ô nhập chữ** — `TextField` (`AppBlock.tsx`, RAG PR 3b): nhãn label 12px phía trên, ô cao 44px bo 12px, chữ body 15px,
+  viền mảnh, focus viền amber-600 + vòng amber nhạt; giới hạn độ dài do trang chọn và ghi nhãn "design choice".
 - **Thanh kéo một giá trị** — `RangeSlider` (`AppBlock.tsx`, RAG PR 3b 2026-12-01): `<input type="range">` gốc của trình
   duyệt (bàn phím, trình đọc màn hình, cảm ứng có sẵn), cao 44px (C4), màu amber-600 (`accent-color`); nhãn nghĩa bằng
   lời thường 13px bên trái, giá trị mono 12.5px w600 bên phải cùng dòng (cũng là `aria-valuetext`). Giá trị nguyên —

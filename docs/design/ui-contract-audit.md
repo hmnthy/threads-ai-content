@@ -879,7 +879,9 @@ Thẻ *Trong / Ngoài / Xong khi*: `docs/status.md` mục Next 0a. Thy chọn 20
 nghị của Claude):
 1. **Bước bị tắt với câu tự gõ** (Dense, Hybrid, khối 06, rerank): ẩn nút + một câu lý do, như "No chunking" — lý do: không
    sửa `ToggleGroup` dùng chung mọi trang. **Lệch hợp đồng** `UI-0037-free-query-bm25-only` (cột "Lựa chọn bị tắt vẫn
-   hiện, kèm một câu vì sao") — Claude đề xuất trước khi đọc hợp đồng; hỏi lại Thy trước commit 2.
+   hiện, kèm một câu vì sao") — Claude đề xuất trước khi đọc hợp đồng. **Thy đổi 2026-12-01 (hỏi lại sau review commit 1):
+   VẪN HIỆN, bấm không được + một câu vì sao**, đúng hợp đồng — cái giá: `ToggleGroup` dùng chung thêm tuỳ chọn
+   `disabled` (trang khác không truyền thì không đổi).
 2. **Tô sáng**: chỉ tô từ khớp, không bảng điểm góp từng từ (lý do: đủ lời hứa ADR-0037 D4, tránh PR phình; bảng
    "vì sao hạng này" có thể thành PR sau).
 3. **k1 / b** ở khối 07 cạnh bộ chọn Retrieval, chỉ hiện khi BM25 tham gia (lý do: kéo là thấy bảng xếp hạng đổi ngay bên
@@ -894,4 +896,68 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; ADR không sửa (Accepted), số mới ở đây + `ragPage.ts:568#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:588#BM25_SLIDER_NOTE`.
+
+**Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
+thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
+ẩn thanh kéo; Limits ghi "10 questions" cho mẫu số 9 câu) → sửa; vòng 2: 4 reviewer 0 chặn. Script đo đọc nhầm `r.from`
+/ `r.to` (không tồn tại) → khoá thực chất đã là mã chunk; sửa tường minh + ghi số đếm thô, số không đổi.
+
+**NIT commit 1 (PR chạm file sau; Thy xem):**
+- *UX:* nút Reset biến mất → focus rơi về `body` (giữ nút `disabled` hoặc đưa focus về thanh k1); nhãn b nhảy 1 ↔ 2 dòng
+  khi kéo ở 375 (ô giá trị `min-w-[8ch] text-right`); dòng ký hiệu mono ngắt "k₁ ⏎ = 1.5" (tách `bm25ParamsLine` thành
+  phần tử formula riêng); mục Method "BM25 settings k1 and b" dày (2 gạch k1 / b); nhóm thanh kéo chưa có `role="group"`
+  + `aria-labelledby`; khối Reranking bị đẩy xuống 52px khi nút Reset hiện.
+- *Chữ:* tên lệch "BM25 settings (k1 and b)" ↔ "BM25 settings k1 and b", "k1" ↔ k₁; Limits k1 / b vẫn hiện ở Dense (bọc
+  `usesBm25`); số Hybrid chưa ghi (đo 2026-12-01: hạng đáp án đổi 2,4–12 %, top 5 32,8–71,4 %, xa nhất 6 bậc — Thy chọn có
+  thêm không); "top 5" ↔ "first 5 passages", mẫu số 12.810 chưa ghi; "4% to 13%" so với 12,5 % thật; "1,281 slider
+  positions" là tổ hợp 2 thanh + tính cả vị trí mặc định; "its rank" mơ hồ; "kept from the sliders" → "not used by
+  Dense"; "follows … in full" vòng vo; nhãn k1 "how long" gợi điểm dừng (đề xuất "how much repeats of a word count");
+  câu dưới thanh kéo lặp "Defaults … the defaults", "shares" mơ hồ, thiếu khoảng 0–3 / 0–1; nhãn nhóm nên có nghĩa thường
+  "(how keyword scores are weighed)"; purpose khối 07 chưa nhắc thanh kéo; trộn chính tả Anh / Mỹ (penalised ↔
+  visualization); comment code còn nhắc "review vòng 1".
+- *Docs:* `docs/status.md` dòng "PR 3 … + k1/b" (mục Next 0) lỗi thời; dòng 579 / 582 mục bản đầu ("2 thanh kéo → PR 2",
+  "thanh kéo N → PR 3" nay PR 4).
+- *Test / máy:* không test nối state ↔ engine (đảo 2 tham số `bm25Params` khi cả hai ≤ 100 vẫn xanh); `data/` không bị
+  gitignore toàn bộ → ux-reviewer để ảnh ở `data/ux-review-tmp/` suýt bị stage (sửa `.gitignore` hoặc chỉ dẫn agent).
+  Luật đề xuất: script đo có số lên trang ghi tử / mẫu thô (đã làm cho `k1b_grid.mjs`); khoảng "x % to y %" có test từ số
+  đếm thô.
+
+**Commit 2 (câu hỏi tự gõ) — review (chạm trần 3 vòng, Thy cho vòng 4 hẹp 2026-12-01):** vòng 1 copy 1 chặn ("English
+line" ở câu tự gõ) + Claude nâng 4 (luật `ADR0037-searched-text` từng miễn `ragPage.ts` — đúng file nguồn lỗi; chữ gõ đi
+qua `rich()`; placeholder mời gõ tiếng Anh; nút tắt quá giống nút thường) → sửa; vòng 2 code + copy 1 chặn (Limits quên câu
+ngữ cảnh — `chunkTexts` nối câu Haiku viết) → sửa + test; vòng 3 code + copy 1 chặn (cùng dòng: "an English question
+matches only English words…" sai — câu không dấu so với chỉ mục bỏ dấu, "can I get a visa" ra 23 đoạn ở recursive 500 qua
+can / i / a ↔ cần / à, đo 2026-12-01). **Thy chọn 2026-12-01:** B — bỏ câu tóm tắt "khớp gì", chỉ giữ "BM25 đọc gì" (lý
+do: 3 vòng vấp cùng một câu tóm tắt cơ chế 2 nhánh dấu; Method đã có luật dấu); vòng 4 hẹp; 3 NIT sửa ngay (ngoại lệ, vì
+câu tự gõ làm người xem gặp thường xuyên): "Only 1 passages" → `shownNote` (số ít / 0), ô gõ mờ + "not in use" khi đã bấm
+câu cố định (bấm vào ô có chữ → về câu tự gõ), bỏ ô "Correct answer rank" ở câu tự gõ (L5, như "in progress"). Vòng 4
+(hẹp): auditor + copy 0 chặn; code 1 chặn (ô mờ dùng `onFocus` → đi Tab qua ô có chữ là đổi câu hỏi, WCAG 3.2.1) + ux 1
+chặn (chữ ô mờ #6b7280 trên #f1f3f6 = 4,34:1 < 4,5, axe `color-contrast` serious) — cả hai ở phần ô mờ. **Thy chọn
+2026-12-01: gỡ phần ô mờ** (ô gõ về như bản vòng 2), giữ 2 sửa kia — lý do: sửa thêm NIT trong vòng hẹp đưa code mới vào
+và sinh lỗi mới; làm lại ở PR sau kèm trạng thái câu tự gõ cho `ux-shots` để máy bắt được lỗi loại này.
+
+**NIT commit 2 (PR chạm file sau; Thy xem):**
+- *Chữ:* "typed" hai nghĩa (Q1 "a question typed without diacritics" ↔ câu tự gõ — đổi "written without"); `TYPED_METHOD`
+  "any diacritic" chưa nói đ cũng tính, chưa nói câu gõ thiếu dấu một phần thì từ không dấu không khớp ("đi lam" 33 đoạn
+  ↔ "di lam" 45); Limits "là" / "có" thiếu nghĩa tiếng Anh; "verdict" là chữ nội bộ; ý "no correct answer fixed in advance"
+  lặp 3–4 lần ở câu tự gõ; "in its own language" thừa / gợi ý trang nhận diện ngôn ngữ; "that switch" không có tiền ngữ ở
+  khối 05 (gọi tên công tắc + khối); "plus its context sentence" chưa nói 19 / 428 đoạn không có câu nào; tiêu đề khối 05
+  "Pick a question" / khối 07 "Where the answer lands" ở câu tự gõ (Thy chọn đổi theo trạng thái hay giữ); purpose khối 05
+  "searched with BM25 only" chưa giải nghĩa BM25; ghi chú dưới thanh kéo "seldom moves the correct answer" hiện cả ở câu
+  tự gõ; thuật ngữ BM25 khối 09 "as typed, or a rewrite" trùng tên nút Rewrite; Method BM25 trộn "query" / "question";
+  Limits câu tự gõ cũng hiện ở câu cố định.
+- *UX:* ô gõ còn chữ sau khi bấm câu cố định, không có dấu hiệu đang không dùng (đã thử sửa ở vòng 4 rồi gỡ — PR sau:
+  `onClick` + Enter thay `onFocus`, chữ `--text-secondary` trên `--bg-surface` ≥ 4,5:1, ghi chú qua `aria-describedby`
+  ngoài `<label>`); chú giải ("Tied", "[emoji]") vẫn hiện khi danh sách rỗng; Q10 (không đáp án) vẫn có mục ★ trong chú giải
+  (`hasAnswer` nên là `!typed && gold !== null`); nút tắt thiếu `aria-describedby` tới câu vì sao, `disabled` gốc bỏ khỏi
+  thứ tự Tab (cân nhắc `aria-disabled`); khoảng trắng ~50px dưới dòng câu con ở khối 06 (có từ trước); nền nút tắt trùng
+  nền nút phụ (`ActionButton`) — kiểm lại nếu đổi một trong hai.
+- *Code / docs:* `outcomeText` nhánh rank nhận `searched` thừa; assert `"English" not in placeholder` yếu; nhánh else của
+  `TransformBlock` chưa thụt lề lại; comment đầu `ToggleGroup` "viền đứt đậm" lỗi thời; comment số đo 14 / 409 nên ghi
+  "không phân biệt hoa thường"; audit dòng 577 / 579 (bảng bản đầu: "chưa có ô gõ → PR 2", "2 thanh kéo → PR 2");
+  `design-system.md` câu hỏi của `/rag-pipeline` "với một câu hỏi cố định"; `data-model.md` câu tự gõ thiếu "cách chia,
+  k1 / b".
+- *Máy:* `ux-shots` chưa chụp trạng thái câu tự gõ (thêm "states" theo route); phép đo nút tắt so với nút bật cùng nhóm;
+  luật đề xuất: `[[forbid]]` không được `allow` đúng file nguồn lỗi (kiểm "allow thừa"); forbid "matches only English
+  words" trong `ragPage.ts` (câu đã bỏ — làm nếu tái phát).

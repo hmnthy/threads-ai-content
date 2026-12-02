@@ -13,6 +13,7 @@ import {
   RangeSlider,
   Section,
   SubSection,
+  TextField,
   ToggleGroup,
   TYPE,
   UnitText,
@@ -48,6 +49,18 @@ import {
 import type { Row } from "@/lib/ragDemo/rank.ts";
 import {
   answerSentence,
+  emptyListSentence,
+  searchedOf,
+  TYPED_LABEL,
+  TYPED_LIMITS,
+  TYPED_MAX,
+  TYPED_METHOD,
+  TYPED_PLACEHOLDER,
+  shownNote,
+  typedOffReason,
+  typedPassagesAnswer,
+  typedQuestionAnswer,
+  typedTransformAnswer,
   BM25_PARAMS_METHOD,
   BM25_SLIDER_LABELS,
   BM25_SLIDER_LIMITS,
@@ -73,6 +86,7 @@ import {
   TRANSFORMS_SHOWN,
   nearestPassages,
   pendingOf,
+  type Searched,
   rankedBy,
   rankedNote,
   unitPassagesNote,
@@ -115,8 +129,13 @@ import {
 // RAG PR 3a: thêm `transform` (khối 06 Pre-retrieval) — cũng một state dùng chung với khối kết quả, như D2
 // RAG PR 3b: thêm `k1`, `b` = VỊ TRÍ nguyên của 2 thanh kéo (giá trị = vị trí / 100, ADR-0041 Luật chung 5); giữ nguyên
 // khi đổi sang Dense (thanh kéo ẩn) để quay lại BM25 / Hybrid thấy đúng vị trí cũ
+// RAG PR 3b commit 2: `source` = câu hỏi cố định hay câu tự gõ; `typed` = chữ đã gõ (giữ khi quay về câu cố định). Ở câu
+// tự gõ, trang chạy cấu hình hiệu lực BM25 / không biến đổi / không rerank (`effectiveSettings`) nhưng KHÔNG ghi đè
+// lựa chọn của người xem cho câu cố định — quay lại Q1 thấy đúng lựa chọn cũ
 type Settings = {
   question: number;
+  source: "fixed" | "typed";
+  typed: string;
   way: Way;
   context: boolean;
   transform: Transform;
@@ -130,6 +149,8 @@ type Settings = {
 // k1 = 1,2 / b = 0,75
 const START: Settings = {
   question: 1,
+  source: "fixed",
+  typed: "",
   way: DEFAULT_PIPELINE.way,
   context: DEFAULT_PIPELINE.context,
   transform: DEFAULT_PIPELINE.transform,
@@ -140,6 +161,14 @@ const START: Settings = {
 };
 
 const K = DEFAULT_PIPELINE.topK;
+
+// Cấu hình thật sự chạy: câu tự gõ chỉ BM25, không biến đổi, không rerank (ADR-0041 Luật chung 9 — engine ném lỗi nếu
+// nhận câu tự gõ với bước khác). Trang hiện nút theo cấu hình này; các nút không chạy được tắt kèm lý do
+function effectiveSettings(settings: Settings): Settings {
+  return settings.source === "typed"
+    ? { ...settings, retriever: "bm25", transform: "none", rerank: "none" }
+    : settings;
+}
 
 // Ngôn ngữ gốc của 10 câu hỏi cố định (ADR-0037 D10: câu 6 tiếng Pháp, còn lại tiếng Việt)
 function questionLanguage(question: Question): string {
@@ -222,29 +251,34 @@ export function RagPipelineView() {
     [demo, settings.way, settings.context],
   );
   const question = demo?.questions.find((q) => q.number === settings.question) ?? null;
+  const view = effectiveSettings(settings);
+  // null = đang ở câu tự gõ; "" = chưa gõ gì (không chạy, khối kết quả nhắc gõ)
+  const typedText = settings.source === "typed" ? settings.typed.trim() : null;
   const result = useMemo(() => {
     if (!demo || !index || !question) return null;
+    if (typedText === "") return null;
     const config = {
       ...DEFAULT_PIPELINE,
-      way: settings.way,
-      context: settings.context,
-      transform: settings.transform,
-      retriever: settings.retriever,
-      rerank: settings.rerank,
-      bm25: bm25Params(settings.k1, settings.b),
+      way: view.way,
+      context: view.context,
+      transform: view.transform,
+      retriever: view.retriever,
+      rerank: view.rerank,
+      bm25: bm25Params(view.k1, view.b),
     };
-    return runPipeline(demo, index, { question }, config);
+    return runPipeline(demo, index, typedText === null ? { question } : { freeText: typedText }, config);
   }, [
     demo,
     index,
     question,
-    settings.way,
-    settings.context,
-    settings.transform,
-    settings.retriever,
-    settings.rerank,
-    settings.k1,
-    settings.b,
+    typedText,
+    view.way,
+    view.context,
+    view.transform,
+    view.retriever,
+    view.rerank,
+    view.k1,
+    view.b,
   ]);
 
   if (failed) {
@@ -258,7 +292,7 @@ export function RagPipelineView() {
       />
     );
   }
-  if (!demo || !question || !result) {
+  if (!demo || !question || (!result && typedText !== "")) {
     return (
       <div className="flex flex-col gap-10" aria-busy="true" aria-label="Loading the demo data">
         <div className="h-[320px] motion-safe:animate-pulse rounded-xl bg-bg-surface" />
@@ -267,17 +301,26 @@ export function RagPipelineView() {
     );
   }
 
-  const gold = goldAnswer(question, result);
+  // Câu tự gõ không có đáp án chốt trước → không hạng đáp án (ADR-0041 "Hạng của đáp án" mục 1)
+  const gold = result && typedText === null ? goldAnswer(question, result) : null;
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
   return (
     <div className="flex flex-col gap-10">
       <PipelineMapBlock />
       <LoadingBlock demo={demo} />
-      <ChunkingBlock demo={demo} settings={settings} update={update} />
-      <EmbeddingBlock demo={demo} way={settings.way} />
-      <QuestionBlock demo={demo} question={question} onPick={(n) => update({ question: n })} />
-      <TransformBlock demo={demo} question={question} settings={settings} update={update} />
-      <PassagesBlock demo={demo} question={question} settings={settings} result={result} gold={gold} update={update} />
+      <ChunkingBlock demo={demo} settings={view} update={update} />
+      <EmbeddingBlock demo={demo} way={view.way} />
+      <QuestionBlock demo={demo} question={question} settings={settings} update={update} />
+      <TransformBlock demo={demo} question={question} typedText={typedText} settings={view} update={update} />
+      <PassagesBlock
+        demo={demo}
+        question={question}
+        typedText={typedText}
+        settings={view}
+        result={result}
+        gold={gold}
+        update={update}
+      />
       <AboutBlock demo={demo} />
       <TermsBlock demo={demo} />
     </div>
@@ -287,40 +330,74 @@ export function RagPipelineView() {
 function QuestionBlock({
   demo,
   question,
-  onPick,
+  settings,
+  update,
 }: {
   demo: DemoFile;
   question: Question;
-  onPick: (n: number) => void;
+  settings: Settings;
+  update: (patch: Partial<Settings>) => void;
 }) {
+  const typed = settings.source === "typed";
+  const typedText = settings.typed.trim();
   return (
     <Section
       id="question"
       n={ragNumber("question")}
       short={ragShort("question")}
       title="Pick a question"
-      purpose={`Each of the ${demo.questions.length} fixed questions is built around one known difficulty for retrieval. On these ${demo.units.length} content units, some of those difficulties never push the answer out of first place.`}
+      purpose={`Each of the ${demo.questions.length} fixed questions is built around one known difficulty for retrieval. On these ${demo.units.length} content units, some of those difficulties never push the answer out of first place. You can also type your own question, searched with BM25 only.`}
     >
-      {/* UI-0037-static-precomputed: câu hỏi cố định có nhãn "precomputed" */}
-      <Control label="Fixed questions · precomputed">
-        <ToggleGroup
-          label="Question"
-          mono
-          options={demo.questions.map((q) => ({ key: String(q.number), label: `Q${q.number}` }))}
-          value={String(question.number)}
-          onChange={(key) => onPick(Number(key))}
+      <div className="flex flex-col gap-5">
+        {/* UI-0037-static-precomputed: câu hỏi cố định có nhãn "precomputed" */}
+        <Control label="Fixed questions · precomputed">
+          <ToggleGroup
+            label="Question"
+            mono
+            options={demo.questions.map((q) => ({ key: String(q.number), label: `Q${q.number}` }))}
+            // đang ở câu tự gõ → không nút nào bật
+            value={typed ? null : String(question.number)}
+            onChange={(key) => update({ question: Number(key), source: "fixed" })}
+          />
+        </Control>
+        {/* RAG PR 3b: lựa chọn thứ 11 — gõ là chuyển sang câu tự gõ; chữ chỉ ở state của trang (không URL, không mạng) */}
+        <TextField
+          label={TYPED_LABEL}
+          value={settings.typed}
+          placeholder={TYPED_PLACEHOLDER}
+          maxLength={TYPED_MAX}
+          onChange={(value) => update({ typed: value, source: "typed" })}
         />
-      </Control>
-      {/* reviewer 2026-11-12: khung ANSWER từng chứa chính câu hỏi — nay trả lời "câu này kiểm điều gì" */}
-      <AnswerRow
-        answer={`Q${question.number} tests ${QUESTION_TESTS[question.number]}.`}
-        points={[
-          `**The question in English** (translation, for reading only): “${question.english}”`,
-          // RAG PR 3a (lỗi chặn vòng 1): câu gốc chỉ được tìm khi khối 06 không thay nó; rerank luôn chấm câu gốc
-          `**Original wording** (${questionLanguage(question)}; searched unless the option chosen in block ${ragNumber("transform")} replaces it, while Expand and Step-back search it alongside the new text; always the text both rerankers score): “${question.text}”`,
-          `**Correct answer:** ${goldUnitsSentence(question)} It was fixed by post id before any retrieval ran, so no score decides it.`,
-        ]}
-      />
+      </div>
+      {typed ? (
+        <AnswerRow
+          answer={typedQuestionAnswer(typedText)}
+          points={
+            typedText === ""
+              ? []
+              : [
+                  // chữ người xem gõ KHÔNG đi qua `rich()` (code-reviewer vòng 1: gõ "a**b**c" thì in đậm b, mất dấu *,
+                  // trang hiện khác chữ đã gõ) — phần tử React, chữ gõ là text node thuần
+                  <Fragment key="typed">
+                    <strong className="font-semibold text-text-primary">Your question</strong> (searched as typed, in its own
+                    language): “{typedText}”
+                  </Fragment>,
+                  `**Correct answer:** none fixed in advance, so block ${ragNumber("passages")} ranks passages without a verdict.`,
+                ]
+          }
+        />
+      ) : (
+        /* reviewer 2026-11-12: khung ANSWER từng chứa chính câu hỏi — nay trả lời "câu này kiểm điều gì" */
+        <AnswerRow
+          answer={`Q${question.number} tests ${QUESTION_TESTS[question.number]}.`}
+          points={[
+            `**The question in English** (translation, for reading only): “${question.english}”`,
+            // RAG PR 3a (lỗi chặn vòng 1): câu gốc chỉ được tìm khi khối 06 không thay nó; rerank luôn chấm câu gốc
+            `**Original wording** (${questionLanguage(question)}; searched unless the option chosen in block ${ragNumber("transform")} replaces it, while Expand and Step-back search it alongside the new text; always the text both rerankers score): “${question.text}”`,
+            `**Correct answer:** ${goldUnitsSentence(question)} It was fixed by post id before any retrieval ran, so no score decides it.`,
+          ]}
+        />
+      )}
       <MethodSection
         steps={[
           {
@@ -328,15 +405,21 @@ function QuestionBlock({
             plain:
               "The questions and their correct content units were chosen before anything was retrieved. The questions are marked “precomputed”: their model scores (dense similarity, cross-encoder, Claude Haiku) were computed once in advance and stored in the demo file; your browser only ranks and sorts.",
           },
-          {
-            title: "English line",
-            plain:
-              `The English question above is a translation for reading. Retrieval searches the original wording, the queries Claude Haiku wrote from it, or both, depending on the option chosen in block ${ragNumber("transform")}; both rerankers always score the original wording.`,
-          },
+          // copy-reviewer RAG PR 3b commit 2 vòng 1 (lỗi chặn): ở câu tự gõ không có dòng tiếng Anh phía trên, khối 06
+          // và rerank tắt → mục này chỉ đúng với câu cố định
+          ...(typed
+            ? []
+            : [
+                {
+                  title: "English line",
+                  plain: `The English question above is a translation for reading. Retrieval searches the original wording, the queries Claude Haiku wrote from it, or both, depending on the option chosen in block ${ragNumber("transform")}; both rerankers always score the original wording.`,
+                },
+              ]),
+          { title: "Typed question", plain: TYPED_METHOD },
         ]}
         limits={[
           "Ten questions show mechanisms, one each; they are not a test set, so the page computes no accuracy from them.",
-          "This version has no box to type your own question.",
+          ...TYPED_LIMITS,
         ]}
       />
     </Section>
@@ -346,6 +429,7 @@ function QuestionBlock({
 function PassagesBlock({
   demo,
   question,
+  typedText,
   settings,
   result,
   gold,
@@ -353,21 +437,26 @@ function PassagesBlock({
 }: {
   demo: DemoFile;
   question: Question;
-  settings: Settings;
-  result: PipelineResult;
+  typedText: string | null; // null = câu cố định; "" = câu tự gõ chưa có chữ (result null)
+  settings: Settings; // cấu hình hiệu lực (`effectiveSettings`)
+  result: PipelineResult | null;
   gold: GoldAnswer | null;
   update: (patch: Partial<Settings>) => void;
 }) {
+  const typed = typedText !== null;
+  const searched = searchedOf(typed, settings.transform);
+  const fixedCount = demo.questions.length;
   const total = demo.ways[settings.way].length;
   const pending = pendingOf(demo);
   // "dense trần cần phần còn chờ" (câu ngữ cảnh bật + Dense): không có danh sách nào — khối không in số nào, kể cả 0
   // (0 đoạn đã xếp là kết quả thật của BM25, khác với "chưa tính")
-  const inProgress = result.final === null;
-  const bm25Only = result.retrieval.plan.status === "bm25-only";
-  const ranker = rankedBy(settings.retriever, result.retrieval.plan.status);
-  const ranked = result.final ?? [];
-  const shown = result.cut ? ranked.slice(0, result.cut.shown) : [];
-  const goldChunks = new Set(Object.values(question.gold_chunks[settings.way]).flat());
+  const inProgress = result !== null && result.final === null;
+  const bm25Only = result !== null && result.retrieval.plan.status === "bm25-only";
+  const ranker = result === null ? settings.retriever : rankedBy(settings.retriever, result.retrieval.plan.status);
+  const ranked = result?.final ?? [];
+  const shown = result?.cut ? ranked.slice(0, result.cut.shown) : [];
+  // Câu tự gõ không có đoạn trúng nào để đánh dấu ★
+  const goldChunks = new Set(typed ? [] : Object.values(question.gold_chunks[settings.way]).flat());
   const withContext = contextEffective(settings.way, settings.context);
   // Số câu con khi cách biến đổi qua bước gộp: điểm của dòng là tổng RRF (nhãn `scoreName`)
   const mergedQueries = transformMerges(settings.transform) ? subQueryRows(question, settings.transform).length : null;
@@ -377,29 +466,35 @@ function PassagesBlock({
     transformed: pending.transformed && settings.transform !== "none",
   };
   // Số dòng thật đang hiện: nhóm hoà vắt mốc K hiện cả nhóm (> K), danh sách ngắn hơn K (< K) — ux-reviewer vòng 1
-  const shownNote =
-    shown.length > K
-      ? `The first ${K} (a design choice), plus ${shown.length - K} tied with the ${K}th.`
-      : shown.length < K
-        ? `Only ${shown.length} passages were ranked, fewer than the ${K} the page shows (a design choice).`
-        : `The first ${K} of the ranked list (a design choice).`;
-  // Hộp số chỉ hiện khi có danh sách (`inProgress` → không có hộp, xem AnswerRow bên dưới)
+  // Hộp số chỉ hiện khi có danh sách (`inProgress` hoặc câu tự gõ còn trống → không có hộp, xem AnswerRow bên dưới)
+  const noList = inProgress || result === null;
+  // Câu tự gõ: bỏ hẳn ô "Correct answer rank" (luôn "—") — L5, như trạng thái "in progress" (Thy cho sửa ngay 2026-12-01)
+  const rankNumber: KeyNumber[] = typed
+    ? []
+    : [
+        {
+          value: gold && gold.main.kind === "rank" ? rankText(gold.main.from, gold.main.to) : "—",
+          label: "Correct answer rank",
+          term: "answer-rank",
+          note: goldRankNote(question, K),
+        },
+      ];
   const keyNumbers: KeyNumber[] = [
-    {
-      value: gold && gold.main.kind === "rank" ? rankText(gold.main.from, gold.main.to) : "—",
-      label: "Correct answer rank",
-      term: "answer-rank",
-      note: goldRankNote(question, K),
-    },
+    ...rankNumber,
     {
       value: count(ranked.length),
       label: "Passages ranked",
       term: "passage",
       share: { part: ranked.length, whole: total, of: `${count(total)} passages` },
-      note: rankedNote(ranker, settings.transform !== "none"),
+      note: rankedNote(ranker, searched),
     },
-    { value: count(shown.length), label: "Passages shown", term: "top-k", note: shownNote },
+    { value: count(shown.length), label: "Passages shown", term: "top-k", note: shownNote(shown.length, K) },
   ];
+  const answer = typed
+    ? typedPassagesAnswer(typedText, ranked.length)
+    : inProgress
+      ? inProgressText("dense", cause)
+      : answerSentence(question, gold, K, searched);
   return (
     <Section
       id="passages"
@@ -419,36 +514,54 @@ function PassagesBlock({
           settings={settings}
           update={update}
           shared={`The same setting as block ${ragNumber("transform")}, which shows the rewritten queries.`}
+          offReason={typed ? typedOffReason("transform", fixedCount) : null}
         />
+        {/* RAG PR 3b: câu tự gõ → Dense / Hybrid và 2 cách rerank VẪN HIỆN nhưng tắt, kèm một câu vì sao (hợp đồng
+            UI-0037-free-query-bm25-only); bấm nút còn bật không ghi đè lựa chọn của câu cố định */}
         <Control label="Retrieval (how passages are found)">
           <ToggleGroup
             label="Retrieval"
-            options={(["bm25", "dense", "hybrid"] as const).map((key) => ({ key, label: RETRIEVERS_SHOWN[key] }))}
+            options={(["bm25", "dense", "hybrid"] as const).map((key) => ({
+              key,
+              label: RETRIEVERS_SHOWN[key],
+              disabled: typed && key !== "bm25",
+            }))}
             value={settings.retriever}
-            onChange={(retriever) => update({ retriever })}
+            onChange={(retriever) => {
+              if (!typed) update({ retriever });
+            }}
           />
+          {typed ? <p className={`m-0 ${TYPE.note}`}>{typedOffReason("retrieval", fixedCount)}</p> : null}
         </Control>
         {/* RAG PR 3b (Thy chọn 2026-12-01): k1 / b cạnh bộ chọn Retrieval, chỉ khi BM25 tham gia (BM25 / Hybrid) */}
         {usesBm25(settings.retriever) ? <Bm25Sliders settings={settings} update={update} /> : null}
         <Control label={`Reranking (rescores the top ${TOP_N_DEFAULT} passages; ${TOP_N_DEFAULT} is a design choice)`}>
           <ToggleGroup
             label="Reranking"
-            options={(["none", "cross_encoder", "haiku"] as const).map((key) => ({ key, label: RERANKS_SHOWN[key] }))}
+            options={(["none", "cross_encoder", "haiku"] as const).map((key) => ({
+              key,
+              label: RERANKS_SHOWN[key],
+              disabled: typed && key !== "none",
+            }))}
             value={settings.rerank}
-            onChange={(rerank) => update({ rerank })}
+            onChange={(rerank) => {
+              if (!typed) update({ rerank });
+            }}
           />
+          {typed ? <p className={`m-0 ${TYPE.note}`}>{typedOffReason("rerank", fixedCount)}</p> : null}
         </Control>
       </div>
       <AnswerRow
-        answer={inProgress ? inProgressText("dense", cause) : answerSentence(question, gold, K)}
-        points={inProgress ? [] : unitPoints(question, gold)}
-        // "in progress": không số nào có giá trị, không có danh sách → bỏ hộp số, chú giải và danh sách; câu trả lời
-        // trải hết bề rộng (L5: không chừa cột phải toàn "—", không khung rỗng để lại khoảng trống)
-        keyNumbers={inProgress ? undefined : keyNumbers}
+        answer={answer}
+        points={noList || typed ? [] : unitPoints(question, gold, searched)}
+        // "in progress" / câu tự gõ còn trống: không số nào có giá trị, không có danh sách → bỏ hộp số, chú giải và danh
+        // sách; câu trả lời trải hết bề rộng (L5: không chừa cột phải toàn "—", không khung rỗng để lại khoảng trống)
+        keyNumbers={noList ? undefined : keyNumbers}
         // Chú giải ở cột trái, cạnh hộp Key numbers: lấp khoảng trống ~330px dưới ANSWER ở 1440 (ux-reviewer 2026-11-12)
         extra={
-          inProgress ? undefined : (
+          noList ? undefined : (
             <PassagesNotes
+              hasAnswer={!typed}
               settings={settings}
               fallbackNote={bm25Only ? inProgressText("hybrid", cause) : null}
               shown={shown}
@@ -457,8 +570,9 @@ function PassagesBlock({
           )
         }
         below={
-          inProgress ? undefined : shown.length === 0 ? (
-            <p className={`m-0 ${TYPE.body}`}>No passage shares a word with this question, so BM25 returns nothing.</p>
+          noList ? undefined : shown.length === 0 ? (
+            // câu tự gõ: câu trả lời đã nói "No passage shares a word…" → không lặp ở dưới
+            typed ? undefined : <p className={`m-0 ${TYPE.body}`}>{emptyListSentence(searched)}</p>
           ) : (
             <ol className="m-0 flex list-none flex-col p-0">
               {shown.map((row, i) => (
@@ -485,7 +599,7 @@ function PassagesBlock({
           {
             title: "BM25",
             plain:
-              "Scores a passage by the question words it contains, giving more weight to rare words and less to long passages. Words are Vietnamese syllables; a question typed without diacritics is matched against passages with diacritics removed.",
+              "Scores a passage by the query words it contains, giving more weight to rare words and less to long passages. Words are Vietnamese syllables; a question typed without diacritics is matched against passages with diacritics removed.",
             formula: [
               "score(q, d) = Σ_(t ∈ q) IDF(t) · f(t, d) ÷ (f(t, d) + k_1 · (1 − b + b · |d| ÷ avgdl))",
               "IDF(t) = ln(1 + (N − n(t) + 0.5) ÷ (n(t) + 0.5))",
@@ -592,10 +706,10 @@ function Control({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function unitPoints(question: Question, gold: GoldAnswer | null): ReactNode[] {
+function unitPoints(question: Question, gold: GoldAnswer | null, searched: Searched): ReactNode[] {
   if (gold === null || question.gold_unit_ids.length < 2) return [];
   return question.gold_unit_ids.map(
-    (unit, i) => `**Content unit ${i + 1} of the answer:** ${outcomeText(gold.units[unit], K)}.`,
+    (unit, i) => `**Content unit ${i + 1} of the answer:** ${outcomeText(gold.units[unit], K, searched)}.`,
   );
 }
 
@@ -607,11 +721,13 @@ function PassagesNotes({
   fallbackNote,
   shown,
   legend,
+  hasAnswer,
 }: {
   settings: Settings;
   fallbackNote: string | null;
   shown: Row[];
   legend: string;
+  hasAnswer: boolean; // câu tự gõ: không đoạn nào mang ★ → bỏ mục ★ khỏi chú giải
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -625,6 +741,7 @@ function PassagesNotes({
         </p>
       ) : null}
       <PassageLegend
+        hasAnswer={hasAnswer}
         rerank={settings.rerank}
         notReranked={settings.rerank !== "none" && shown.some((row) => row.notReranked)}
         acrossCut={shown.length > K}
@@ -636,12 +753,14 @@ function PassagesNotes({
 }
 
 function PassageLegend({
+  hasAnswer,
   rerank,
   notReranked,
   acrossCut,
   context,
   contextRule,
 }: {
+  hasAnswer: boolean;
   rerank: Rerank;
   notReranked: boolean;
   acrossCut: boolean;
@@ -650,7 +769,9 @@ function PassageLegend({
 }) {
   const items = [
     // copy-reviewer 2026-11-12: "covers" nói quá — đoạn chỉ cần chạm phần chứa ý
-    { mark: <Mark>★</Mark>, name: "Correct answer", rule: "the passage belongs to the answer’s content unit (for Q5 and Q8, it must also overlap the part of the text that holds the answer)." },
+    ...(hasAnswer
+      ? [{ mark: <Mark>★</Mark>, name: "Correct answer", rule: "the passage belongs to the answer’s content unit (for Q5 and Q8, it must also overlap the part of the text that holds the answer)." }]
+      : []),
     {
       mark: <Mark>=</Mark>,
       name: "Tied",
@@ -1062,25 +1183,35 @@ function LoadingBlock({ demo }: { demo: DemoFile }) {
 }
 
 // Bộ nút biến đổi câu hỏi — một component cho khối Pre-retrieval và khối kết quả, cùng một state (như Thy D2)
+// RAG PR 3b: `offReason` khác null = câu tự gõ — mọi lựa chọn trừ "No rewrite" tắt, câu vì sao thay câu giải thích
 function TransformControls({
   settings,
   update,
   shared,
+  offReason = null,
 }: {
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
   shared: string;
+  offReason?: string | null;
 }) {
   return (
     <Control label="Question rewriting (what is searched)">
       <ToggleGroup
         label="Question rewriting"
-        options={TRANSFORMS.map((transform) => ({ key: transform, label: TRANSFORMS_SHOWN[transform].label }))}
+        options={TRANSFORMS.map((transform) => ({
+          key: transform,
+          label: TRANSFORMS_SHOWN[transform].label,
+          disabled: offReason !== null && transform !== "none",
+        }))}
         value={settings.transform}
-        onChange={(transform) => update({ transform })}
+        // câu tự gõ: nút còn bật duy nhất là lựa chọn hiệu lực — bấm không được ghi đè lựa chọn của câu cố định
+        onChange={(transform) => {
+          if (offReason === null) update({ transform });
+        }}
       />
       <p className={`m-0 ${TYPE.note}`}>
-        {TRANSFORMS_SHOWN[settings.transform].sentence} {shared}
+        {offReason ?? `${TRANSFORMS_SHOWN[settings.transform].sentence} ${shared}`}
       </p>
     </Control>
   );
@@ -1091,11 +1222,13 @@ function TransformControls({
 function TransformBlock({
   demo,
   question,
+  typedText,
   settings,
   update,
 }: {
   demo: DemoFile;
   question: Question;
+  typedText: string | null; // null = câu cố định
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
 }) {
@@ -1103,6 +1236,7 @@ function TransformBlock({
   const written = rows.filter((row) => row.written === "haiku").length;
   const pending = pendingOf(demo);
   const version = promptVersion(demo, "transform");
+  const typed = typedText !== null;
   return (
     <Section
       id="transform"
@@ -1116,8 +1250,25 @@ function TransformBlock({
           settings={settings}
           update={update}
           shared={`This setting also sets the ranking in block ${ragNumber("passages")}.`}
+          offReason={typed ? typedOffReason("transform", demo.questions.length) : null}
         />
       </div>
+      {typed ? (
+        // RAG PR 3b: câu tự gõ — một câu con là chính chữ người xem gõ, không bản dịch (không có output LLM theo câu hỏi)
+        <AnswerRow
+          answer={typedTransformAnswer(typedText)}
+          below={
+            typedText === "" ? undefined : (
+              <SubSection title="The query sent to retrieval" note="Your text, exactly as typed, is what is searched.">
+                <p className="m-0 flex flex-col gap-2 py-5">
+                  <span className={`${TYPE.mono} font-semibold text-text-primary`}>query 1 of 1 · your question</span>
+                  <span className={`${TYPE.body} text-text-primary`}>{typedText}</span>
+                </p>
+              </SubSection>
+            )
+          }
+        />
+      ) : (
       <AnswerRow
         answer={transformAnswer(question.number, settings.transform, rows.length, written)}
         points={[
@@ -1173,6 +1324,7 @@ function TransformBlock({
           </SubSection>
         }
       />
+      )}
       <MethodSection
         steps={[
           {
@@ -2024,7 +2176,7 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "bm25",
           term: "BM25",
-          plain: `A keyword score: a passage scores higher the more of the question’s words it contains (each repeat adds less); rare words weigh more, and long passages are scored down. A passage that shares no word with the question scores 0 and is not ranked. Formula: block ${ragNumber("passages")}, Method.`,
+          plain: `A keyword score: a passage scores higher the more of the query’s words it contains (each repeat adds less); rare words weigh more, and long passages are scored down. The query is the question as searched: as typed, or a rewrite from block ${ragNumber("transform")}. A passage that shares no word with the query scores 0 and is not ranked. Formula: block ${ragNumber("passages")}, Method.`,
         },
         // PR 2b commit 3 (NIT copy-reviewer): mục cũ "Embedding, dense similarity" chỉ định nghĩa cosine câu hỏi–đoạn,
         // trong khi khối Embedding so đoạn với đoạn → 2 mục: thước đo chung, rồi cách dense retrieval dùng nó

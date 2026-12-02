@@ -153,7 +153,10 @@ export function ControlLabel({ children }: { children: ReactNode }) {
 }
 
 // Nhóm nút bật/tắt — MỘT kiểu cho mọi trang (ux-reviewer 2026-10-31: 3 kiểu toggle trên 3 trang, C2/C3): chọn = viền +
-// nền amber nhạt, chưa chọn = viền mảnh + nền trắng (vẫn trông bấm được), 13px w600, vùng chạm 44px, `aria-pressed`
+// nền amber nhạt, chưa chọn = viền mảnh + nền trắng (vẫn trông bấm được), 13px w600, vùng chạm 44px, `aria-pressed`.
+// `disabled` (RAG PR 3b, hợp đồng UI-0037-free-query-bm25-only: lựa chọn không chạy được VẪN HIỆN, kèm một câu vì sao —
+// câu do trang đặt ngay dưới nhóm): viền đứt đậm + nền xám + chữ nhạt, không hover, `disabled` gốc của nút (bỏ khỏi thứ tự
+// Tab, trình đọc màn hình báo "dimmed / unavailable"). Trang không truyền `disabled` → không đổi gì.
 export function ToggleGroup<K extends string>({
   label,
   options,
@@ -162,7 +165,7 @@ export function ToggleGroup<K extends string>({
   mono = false,
 }: {
   label: string; // tên nhóm cho trình đọc màn hình
-  options: readonly { key: K; label: string }[];
+  options: readonly { key: K; label: string; disabled?: boolean }[];
   value: K | null;
   onChange: (key: K) => void;
   mono?: boolean; // nhãn là số/mã (VD "30d") → mono 12.5px
@@ -171,18 +174,24 @@ export function ToggleGroup<K extends string>({
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
       {options.map((option) => {
         const on = option.key === value;
+        const off = option.disabled === true;
         return (
           <button
             key={option.key}
             type="button"
             aria-pressed={on}
+            disabled={off}
             onClick={() => onChange(option.key)}
-            className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-full border px-4 font-semibold transition-colors ${
+            className={`inline-flex min-h-[44px] items-center rounded-full border px-4 font-semibold transition-colors ${
               mono ? "font-mono text-[12.5px]" : "text-[13px]"
             } ${
-              on
-                ? "border-amber-600 bg-amber-soft text-amber-700"
-                : "border-border-hairline bg-bg-card text-text-secondary hover:bg-bg-surface hover:text-text-primary"
+              // ux-reviewer vòng 1 (C3): nền sunken #fafafb gần như trắng, viền hairline chỉ đổi sang đứt → khó phân biệt
+              // với nút bấm được; nay nền surface #f1f3f6 + viền đứt màu chữ muted 40 %
+              off
+                ? "cursor-not-allowed border-dashed border-text-muted/40 bg-bg-surface text-text-muted"
+                : on
+                  ? "cursor-pointer border-amber-600 bg-amber-soft text-amber-700"
+                  : "cursor-pointer border-border-hairline bg-bg-card text-text-secondary hover:bg-bg-surface hover:text-text-primary"
             }`}
           >
             {option.label}
@@ -233,6 +242,39 @@ export function RangeSlider({
         aria-valuetext={valueText}
         onChange={(event) => onChange(Number(event.target.value))}
         className="h-11 w-full cursor-pointer accent-amber-600"
+      />
+    </label>
+  );
+}
+
+// Ô nhập một dòng chữ — MỘT kiểu cho mọi trang (design-system §6; RAG PR 3b: câu hỏi tự gõ). Nhãn hiện ở trên (vai
+// label như `ControlLabel`), ô cao 44px (C4), chữ body 15px, viền mảnh, focus viền amber. `maxLength` = giới hạn do trang
+// chọn (ghi nhãn "design choice" ở chữ của trang). Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  maxLength,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  maxLength?: number;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-2">
+      <span className={TYPE.label}>{label}</span>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => onChange(event.target.value)}
+        className={`min-h-[44px] w-full rounded-xl border border-border-hairline bg-bg-card px-4 ${TYPE.body} text-text-primary placeholder:text-text-muted focus:border-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/30`}
       />
     </label>
   );

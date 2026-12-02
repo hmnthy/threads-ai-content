@@ -375,8 +375,28 @@ export function chunkingAnswer(way: Way, units: number, passages: number, median
 // Ghi chú của Key number "Passages ranked" theo bộ tìm THẬT SỰ xếp danh sách (`rankedBy`): khi Hybrid rơi về BM25,
 // câu "dense similarity ranks every passage" đứng cạnh số của BM25 là sai (3 reviewer PR 2b)
 // RAG PR 3a (lỗi chặn vòng 1): với một cách biến đổi, BM25 tìm bằng các câu con, không bằng câu hỏi gốc
-export function rankedNote(ranker: Retriever, transformed: boolean = false): string {
-  const what = transformed ? `any of the queries searched (block ${ragNumber("transform")})` : "the question";
+// RAG PR 3b: thêm trục câu tự gõ. Mọi câu nói BM25 khớp từ với CÁI GÌ lấy chữ từ `searchedText` — thêm một trục mà sót
+// một câu viết cứng là lỗi reviewer đã bắt 2 lần ở PR 3a (luật máy `ADR0037-searched-text` trong invariants.toml)
+export type Searched = "question" | "queries" | "typed";
+
+export function searchedOf(typed: boolean, transform: Transform): Searched {
+  if (typed) return "typed";
+  return transform === "none" ? "question" : "queries";
+}
+
+export function searchedText(searched: Searched): string {
+  if (searched === "typed") return "your question";
+  if (searched === "queries") return `any of the queries searched (block ${ragNumber("transform")})`;
+  return "the question";
+}
+
+// Câu dưới khối kết quả khi BM25 không trả đoạn nào
+export function emptyListSentence(searched: Searched): string {
+  return `No passage shares a word with ${searchedText(searched)}, so BM25 returns nothing.`;
+}
+
+export function rankedNote(ranker: Retriever, searched: Searched = "question"): string {
+  const what = searchedText(searched);
   if (ranker === "bm25") return `BM25 leaves out passages that share no word with ${what}.`;
   if (ranker === "dense") return "Dense similarity ranks every passage.";
   return `Hybrid ranks every passage: the dense list holds them all, and BM25 adds to those that share a word with ${what}.`;
@@ -620,14 +640,14 @@ export const FILTER_SHOWN: Record<FilterStep, string> = {
 };
 
 // Câu cho một kết quả hạng (UI-0038-gold-definition): hạng tính trước khi cắt top-K
-export function outcomeText(outcome: Outcome, k: number): string {
+export function outcomeText(outcome: Outcome, k: number, searched: Searched = "question"): string {
   switch (outcome.kind) {
     case "rank": {
       const rank = `rank ${rankText(outcome.from, outcome.to)}${outcome.from < outcome.to ? " (tied)" : ""}`;
       return outcome.from <= k ? `${rank}, inside the top ${k}` : `${rank} (outside top ${k})`;
     }
     case "not-found":
-      return "not found: BM25 gives it a score of 0, because it shares no word with the question";
+      return `not found: BM25 gives it a score of 0, because it shares no word with ${searchedText(searched)}`;
     case "filtered":
       return `filtered out at: ${FILTER_SHOWN[outcome.step]}`;
     case "in-progress":
@@ -742,7 +762,12 @@ export function examplesPointer(shown: number): string {
 
 // Câu trả lời của khối "Where the answer lands" — một câu đúng ngữ pháp cho từng loại kết quả (reviewer 2026-11-12:
 // nhánh `not-found` từng ra "The correct answer is at not found: …")
-export function answerSentence(question: Question, gold: { main: Outcome } | null, k: number): string {
+export function answerSentence(
+  question: Question,
+  gold: { main: Outcome } | null,
+  k: number,
+  searched: Searched = "question",
+): string {
   if (gold === null) {
     return `No content unit answers Q${question.number}, so there is no correct passage to rank. The list shows what retrieval returns anyway: the top passage is only the closest match.`;
   }
@@ -750,9 +775,9 @@ export function answerSentence(question: Question, gold: { main: Outcome } | nul
   const outcome = gold.main;
   switch (outcome.kind) {
     case "rank":
-      return `${lead} is at ${outcomeText(outcome, k)}.`;
+      return `${lead} is at ${outcomeText(outcome, k, searched)}.`;
     case "not-found":
-      return `${lead} is not found: BM25 gives it a score of 0, because it shares no word with the question.`;
+      return `${lead} is not found: BM25 gives it a score of 0, because it shares no word with ${searchedText(searched)}.`;
     case "filtered":
       return `${lead} was removed by the ${FILTER_SHOWN[outcome.step]}.`;
     case "in-progress":
@@ -780,3 +805,79 @@ export function goldUnitsSentence(question: Question): string {
     ? `Either of ${question.gold_unit_ids.length} content units answers it.`
     : "One content unit answers it.";
 }
+
+// ---- Câu hỏi tự gõ (RAG PR 3b commit 2; ADR-0037 D11, ADR-0041 Luật chung 9, hợp đồng UI-0037-free-query-bm25-only) ----
+// Chỉ BM25 trong trình duyệt; các bước cần điểm tính sẵn (dense, biến đổi câu hỏi, rerank) VẪN HIỆN nhưng tắt, kèm một
+// câu vì sao (Thy chọn 2026-12-01, đúng hợp đồng). Không đáp án chốt trước → không phán quyết (ADR-0041 "Hạng của đáp
+// án" mục 1). Chữ không rời trình duyệt: không request mạng, không ghi vào URL.
+
+// Giới hạn độ dài câu tự gõ — lựa chọn thiết kế (đo 2026-12-01: câu dài nhất trong 10 câu cố định là Q3, 86 ký tự)
+export const TYPED_MAX = 200;
+
+export const TYPED_LABEL = `Or type your own question (up to ${TYPED_MAX} characters, a design choice)`;
+// Không mời gõ tiếng Anh (copy + ux-reviewer vòng 1): BM25 chỉ đọc chữ gốc của đoạn (`chunkTexts` — chữ gốc + câu ngữ
+// cảnh gốc, không bản dịch). Đo 2026-12-01: "landlord deposit" ra 0 đoạn; câu tiếng Anh có từ ngắn thì khớp nhầm âm
+// tiết Việt sau khi bỏ dấu ("can I get a visa" 23 đoạn qua can / i / a). Ngắn để không bị cắt ở 375px
+export const TYPED_PLACEHOLDER = "In Vietnamese or French";
+
+// Bước bị tắt với câu tự gõ → một câu vì sao, ngay dưới nhóm nút của bước đó. `fixed` = số câu hỏi cố định của file
+export function typedOffReason(step: "retrieval" | "transform" | "rerank", fixed: number): string {
+  if (step === "retrieval") {
+    return `A typed question runs BM25 only: dense similarity needs a vector of the question, computed in advance for the ${fixed} fixed questions only.`;
+  }
+  if (step === "transform") {
+    return `A typed question is searched as it is: Claude Haiku wrote the rewrites in advance for the ${fixed} fixed questions only.`;
+  }
+  return `A typed question is not reranked: the cross-encoder and Claude Haiku scored passages in advance for the ${fixed} fixed questions only.`;
+}
+
+// Câu trả lời khối 05 khi đang ở câu tự gõ (`text` đã trim)
+export function typedQuestionAnswer(text: string): string {
+  return text === ""
+    ? "Type a question in the box above, or pick one of the fixed questions."
+    : "Your question has no correct answer fixed in advance, so it shows how BM25 matches words, not whether retrieval gets it right.";
+}
+
+// Câu trả lời khối 06 khi đang ở câu tự gõ
+export function typedTransformAnswer(text: string): string {
+  return text === ""
+    ? `Type a question in block ${ragNumber("question")}; it will be searched as it is.`
+    : "Your question is searched as it is: one query, your own text.";
+}
+
+// Câu trả lời khối 07 khi đang ở câu tự gõ: số đoạn BM25 xếp hạng, không phán quyết
+export function typedPassagesAnswer(text: string, ranked: number): string {
+  if (text === "") return `Type a question in block ${ragNumber("question")} to see what BM25 returns.`;
+  const verdict = "A typed question has no correct answer fixed in advance, so the page gives no verdict.";
+  if (ranked === 0) return `${emptyListSentence("typed")} ${verdict}`;
+  const passages = ranked === 1 ? "the 1 passage that shares" : `the ${ranked.toLocaleString("en-US")} passages that share`;
+  return `BM25 ranks ${passages} a word with your question. ${verdict}`;
+}
+
+// Ghi chú của Key number "Passages shown" (trước viết tại chỗ trong RagPipelineView): nhóm hoà vắt mốc K hiện cả nhóm
+// (> K), danh sách ngắn hơn K (< K). Thy cho sửa ngay 2026-12-01: câu tự gõ hay ra 0 / 1 đoạn → "Only 1 passages were
+// ranked" sai ngữ pháp, "Only 0 passages…" vô nghĩa
+export function shownNote(shown: number, k: number): string {
+  if (shown > k) return `The first ${k} (a design choice), plus ${shown - k} tied with the ${k}th.`;
+  if (shown === 0) return "No passage was ranked, so none is shown.";
+  if (shown < k) {
+    return `Only ${shown} ${shown === 1 ? "passage was" : "passages were"} ranked, fewer than the ${k} the page shows (a design choice).`;
+  }
+  return `The first ${k} of the ranked list (a design choice).`;
+}
+
+// Method + Limits của khối 05 cho câu tự gõ. Luật dấu: ADR-0038 D3 (câu có ít nhất một chữ có dấu, kể cả é, ç của tiếng
+// Pháp → so khớp chỉ mục có dấu; không dấu → chỉ mục bỏ dấu)
+export const TYPED_METHOD =
+  "Runs BM25 alone, in your browser, with the chunking method, context sentence and k1 / b chosen on this page. A question with any diacritic is matched against passages as written; one without diacritics is matched against passages with diacritics removed.";
+
+export const TYPED_LIMITS = [
+  "Your typed text stays in your browser: nothing is sent to a server, and it is not added to the page address.",
+  // Chỉ nói BM25 ĐỌC GÌ, không tóm tắt nó KHỚP GÌ (Thy chọn B 2026-12-01, sau trần 3 vòng review): câu "an English
+  // question matches only English words…" sai 2 lần — vòng 2: `chunkTexts` nối câu ngữ cảnh (Haiku viết, đo 2026-12-01
+  // không phân biệt hoa thường: 14 / 409 câu ngữ cảnh có từ chức năng tiếng Anh mà chữ đoạn không có); vòng 3: câu không
+  // dấu so với chỉ mục bỏ dấu (ADR-0038 D3), "can I get a visa" ra 23 đoạn ở recursive 500 qua can / i / a ↔ cần / à.
+  // Luật dấu đã có ở `TYPED_METHOD`. Bản dịch hiện ở khối 07, không phải "above" trong khối 05
+  `BM25 searches the original text of each passage, plus its context sentence when that switch is on; it never searches the English translations shown in block ${ragNumber("passages")}.`,
+  "Words are matched as Vietnamese syllables, without a list of stop words, so very common words such as “là” or “có” also count.",
+] as const;

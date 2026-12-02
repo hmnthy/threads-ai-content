@@ -1767,6 +1767,20 @@ LEARNED_RULES = [
         '    pending.context ? null : "for each passage that has a context sentence, joined '
         'to that sentence",',
     ),
+    # ADR-0037 D11 + D7 (lỗi bắt lần 2: RAG PR 3a commit 3, RAG PR 3b): "the question" viết cứng
+    # sai khi khối 06 thay câu hỏi hoặc với câu tự gõ. Ca miss là câu ĐÚNG cùng từ khoá trên trang
+    (
+        "ADR0037-searched-text",
+        "src/dashboard/src/components/RagPipelineView.tsx",
+        "            <p>No passage shares a word with this question, so BM25 returns nothing.</p>",
+        "  plain: `… A passage that shares no word with the query scores 0 and is not ranked.`,",
+    ),
+    (
+        "ADR0037-searched-text",
+        "README.md",
+        "- the correct answer is not found when it shares no word with the question",
+        "- BM25 ranks the passages that share a word with your question",
+    ),
 ]
 
 
