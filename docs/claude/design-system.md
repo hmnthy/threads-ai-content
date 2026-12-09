@@ -383,6 +383,11 @@ Không dùng khối bar biểu đồ thu nhỏ, không dùng khung chữ nhật 
   duyệt (bàn phím, trình đọc màn hình, cảm ứng có sẵn), cao 44px (C4), màu amber-600 (`accent-color`); nhãn nghĩa bằng
   lời thường 13px bên trái, giá trị mono 12.5px w600 bên phải cùng dòng (cũng là `aria-valuetext`). Giá trị nguyên —
   trang đổi sang số hiện. Thanh 2 đầu của Overview vẫn là timeline brush §5.
+- **Chữ có từ được tô** — `MatchText` (`AppBlock.tsx`, RAG PR 3b 2026-12-08: từ BM25 khớp trong đoạn nguồn, ADR-0037 D4):
+  thẻ `<mark>` thật, nền `--amber-soft` + chữ w600 màu `--text-primary` (hai tín hiệu, màu không đứng một mình — A2;
+  không đổi màu chữ — T7), bo 3px, đệm ngang 2px, cùng cỡ với dòng chứa nó. Chỉ đánh dấu dữ liệu (từ nào khớp), không
+  dùng để nhấn chữ do mình viết — việc đó vẫn là `**…**` tối đa 1 cụm mỗi ý. Mỗi chỗ dùng có một mục chú giải (`Legend`)
+  nói từ được tô nghĩa là gì và vì sao có dòng không được tô. `UnitText` nhận `parts` để tô trong dòng chữ gốc.
 - **Số của cửa sổ thời gian (Overview)** — dải hero gradient (số chính) + hộp Key numbers của khối (§3b K). Dải KPI 6 số
   cũ đã bỏ (2026-10-31): lặp số của dải hero.
 - **Metric card** — 6 index trong lưới 3 cột. Tên là heading vai box-title 17px, badge trạng thái, công thức mono, một

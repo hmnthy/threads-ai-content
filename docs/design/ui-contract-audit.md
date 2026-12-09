@@ -584,7 +584,7 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
 | `UI-0041-metadata-filter` | chưa có | PR 3 |
 | trộn weighted / DBSF (`UI-0041-step-order`) | chỉ RRF | PR 4 |
 | `UI-0040-honest-data-notes` | số cặp ngoài đáp án + mẫu số, ghi chú bản dịch | **xong ở PR 2a**: 2 ví dụ thật (câu 2 · đoạn 55 trả lời một phần, câu 7 · đoạn 52 Haiku chấm nhầm — Claude đọc đủ 43 cặp 2026-11-25 rồi chọn, Thy duyệt chữ; `honestExamples` bỏ ví dụ không còn đúng với file đang chạy); mẫu số đổi thành số cặp ngoài đáp án (đo 2026-11-25: 4.012 trong 4.280) |
-| tô sáng chỗ khớp (ADR-0037 D4) | chưa có | PR 3 (cùng ô gõ tự do: cùng cần token của câu hỏi) |
+| tô sáng chỗ khớp (ADR-0037 D4) | chưa có | **xong ở PR 3b commit 3** (2026-12-08): từ BM25 khớp được tô trong chữ gốc của đoạn và trong câu ngữ cảnh gốc; chi tiết ở mục PR 3b |
 | bảng thuật ngữ riêng của trang (luật dashboard: thuật ngữ định nghĩa tại chỗ hoặc bảng thuật ngữ) | định nghĩa tại chỗ: RAG + passage ở đầu trang, mỗi phương pháp trong Method | **xong ở PR 2a**: khối 06 "Terms used on this page" (4 nhóm, 17 mục), nhãn Key numbers link `#term-*`; markup chung với khối 06 của `/topics` qua `TermGroups` (`src/dashboard/src/components/TermGlossary.tsx`) |
 
 Đáp ứng đủ ở bản đầu: `UI-0037-static-precomputed` (nhãn "Fixed questions · precomputed"; 2 loại kết quả LLM trang
@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:588#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:589#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -961,3 +961,99 @@ và sinh lỗi mới; làm lại ở PR sau kèm trạng thái câu tự gõ cho
 - *Máy:* `ux-shots` chưa chụp trạng thái câu tự gõ (thêm "states" theo route); phép đo nút tắt so với nút bật cùng nhóm;
   luật đề xuất: `[[forbid]]` không được `allow` đúng file nguồn lỗi (kiểm "allow thừa"); forbid "matches only English
   words" trong `ragPage.ts` (câu đã bỏ — làm nếu tái phát).
+
+**Commit 3 (tô sáng từ khớp, 2026-12-08) — cách làm + số đo.** Phạm vi theo lựa chọn 2 ở trên (Thy 2026-12-01): chỉ tô
+từ khớp, tô cả trong câu ngữ cảnh, Dense không tô + một câu lý do, câu tự gõ cũng tô.
+- *Từ nào được tô*: đúng những từ BM25 cộng điểm. Vị trí từ lấy từ bộ tách từ của engine (`tokenSpans` trong
+  `src/dashboard/src/lib/ragDemo/bm25.ts`, cùng regex + cùng chuẩn hoá với `tokenize`), luật dấu lấy từ `queryTerms`
+  (một nguồn với `searchBm25`), ghép ở `src/dashboard/src/lib/ragDemo/highlight.ts`. Lý do không viết bộ tìm từ riêng
+  cho phần hiển thị: hai bộ tách từ sẽ lệch nhau ở chữ hoa, dấu thanh `oà` / `òa`, khung số emoji, chữ ở dạng tách dấu.
+- *Chỉ chữ gốc*: BM25 đọc chữ gốc của đoạn + câu ngữ cảnh gốc khi công tắc có hiệu lực (`chunkTexts`), không đọc bản
+  dịch → dòng tiếng Anh không bao giờ có từ tô; chú giải nói điều này.
+- *Chữ không lấy được vị trí* (chuẩn hoá phụ thuộc ký tự bên cạnh: sigma cuối từ của tiếng Hy Lạp, jamo tiếng Hàn):
+  `tokenSpans` trả null, trang không tô gì thay vì tô lệch. 19 bài hiện tại không có ca nào (số đo dưới).
+- *Kiểu tô* (lựa chọn thiết kế của Claude, **chờ Thy duyệt**): thẻ `<mark>`, nền `--amber-soft` + chữ w600, màu chữ giữ
+  nguyên — component `MatchText` trong `AppBlock.tsx`, design-system §6. Phương án khác đã cân nhắc: chỉ nền (màu là tín
+  hiệu duy nhất, trái A2), gạch chân (giống link, trái C3).
+- *Số đo trên file demo thật* (định dạng 3, sha256 2b7c46f4e064; script `data/rag_demo/measure/highlight_check.mjs`,
+  `highlight_unmarked.mjs`, engine thật): 837 chuỗi BM25 đọc (428 đoạn + 409 câu ngữ cảnh), 58.649 token — 0 chuỗi
+  null, 0 chuỗi lệch dãy token so với `tokenize`, 0 vị trí chồng nhau. BM25, 910 cấu hình (cách chia × công tắc có
+  hiệu lực × 10 câu × 7 cách biến đổi), 62.790 lượt (cấu hình, đoạn): "đoạn có ít nhất một từ tô" trùng "đoạn nằm
+  trong danh sách BM25" ở mọi lượt (0 lệch). Hybrid, cùng 910 cấu hình, số dòng hiện ra không có từ tô nào theo lựa
+  chọn rerank: không rerank 1 / 9.112 dòng (1 cấu hình: cách "không chia", không biến đổi); cross-encoder 97 / 9.100
+  dòng (22 cấu hình); Claude Haiku 72 / 9.107 dòng (13 cấu hình) — rerank kéo lên đầu những đoạn chỉ dense tìm thấy.
+  Câu chú giải "found by dense similarity alone" tính theo dòng đang hiện nên chỉ hiện khi có dòng như vậy.
+  Cấu hình mặc định khi mở trang, BM25, 10 câu × 10 dòng đầu: 1–18 từ tô mỗi dòng, trung vị 6,4 % số từ của đoạn
+  (phân vị nội suy tuyến tính, cùng quy ước với `quartiles` của `ragPage.ts`).
+- *Câu hỏi không dấu* (Q1 là câu mở trang): từ được so sau khi bỏ dấu nên "lắm", "lầm" được tô cho "lam" — đúng với
+  cách BM25 chấm (ADR-0038 D3); chú giải thêm mệnh đề "compared with diacritics removed…" khi có câu tìm ở chế độ đó.
+- *Công tắc câu ngữ cảnh có hiệu lực*: chú giải đổi thành "a word of the passage, or of its context sentence, that
+  BM25 matched…" — có dòng chỉ mang từ tô trong câu ngữ cảnh (copy-reviewer + ux-reviewer bắt ở vòng 1).
+- *Từ thông dụng*: không có danh sách stopword nên "là", "có" cũng được tô; dòng Limits mới của khối 07 nói từ được tô
+  chưa chắc là từ quan trọng, và trang không hiện điểm góp của từng từ (bảng "vì sao hạng này" = PR sau nếu Thy muốn).
+- *Tự kiểm trạng thái* (script ở scratchpad, 1440 + 375): mặc định Hybrid, BM25, Dense (0 từ tô + câu lý do), BM25 +
+  câu ngữ cảnh bật (27 từ tô trong câu ngữ cảnh gốc, 73 trong chữ gốc, 0 trong dòng tiếng Anh), BM25 + multi-query,
+  câu tự gõ không dấu / có dấu / không khớp gì, Hybrid + cross-encoder; 0 lỗi console, không cuộn ngang.
+
+**Commit 3 — review vòng 1 (2026-12-08, 4 agent độc lập).** consistency-auditor (ADR-0031 / 0032 / 0039 / 0041 chỉ dời
+số dòng; ADR-0037 / 0038 sạch) 0 chặn; ux-reviewer 0 chặn (`ux-shots` PASS, 0 vi phạm máy trên 5 trang); copy-reviewer
+0 chặn; code-reviewer 2 chặn, đều ngoài code sản phẩm. Đã sửa:
+- *Test xanh khi code sai*: không ca thử nào có câu ở chế độ có dấu chứa một từ không dấu, nên cách viết sai "luật dấu
+  theo từng từ" (tô "làm" cho câu "đi lam") vẫn xanh. Thêm 2 ca viết tay vào `tests/rag_demo/test_highlight.py` (mức
+  từ + mức đoạn); tự làm hỏng code đúng kiểu đó → test đỏ.
+- *Số sai trong docs*: trung vị ghi 6,5 % do script lấy phần tử giữa phía trên; đo lại bằng phân vị nội suy = 6,4 %.
+- *Chú giải thiếu câu ngữ cảnh* (copy-reviewer + ux-reviewer cùng nêu, xếp NIT; Claude nâng lên sửa ngay vì ở dòng chỉ
+  có từ tô trong câu ngữ cảnh, chú giải mô tả sai cái đang hiện): `matchLegend` nhận thêm `context`, có test.
+- *Số "1 dòng không có từ tô" thiếu điều kiện* (code-reviewer, NIT; sửa cùng lúc vì đang sửa đúng câu đó): ghi rõ
+  "không rerank" + đo thêm 2 lựa chọn rerank.
+
+**Commit 3 — review vòng 2 (agent mới, chỉ phần vừa sửa).** code-reviewer 0 chặn (tự làm hỏng `matchSpans` /
+`queryMatcher` / `matchLegend` trên bản sao: mọi cách viết sai đã thử đều làm test đỏ), ux-reviewer 0 chặn (`ux-shots`
+PASS), copy-reviewer 1 chặn — do chính lần sửa vòng 1 gây ra: chú giải đã tách "the passage" và "its context sentence",
+nhưng câu cuối vẫn ghi "A passage with no marked word was found by dense similarity alone", nên dòng chỉ có từ tô trong
+câu ngữ cảnh (BM25 có tìm thấy) bị đọc thành "chỉ do dense" (tái hiện: Q6, một đoạn mỗi bài, công tắc bật, Hybrid +
+cross-encoder). Code vốn đúng (`unmarkedRow` tính cả câu ngữ cảnh), chỉ chữ lệch. Đã sửa: khi công tắc có hiệu lực, câu
+cuối là "A passage with no marked word, in its own text or in its context sentence, was found by dense similarity
+alone."; test ghim cả 2 dạng; tự kiểm đúng trạng thái đó ở 1440 + 375 (0 lỗi console, không cuộn ngang).
+
+**Commit 3 — review vòng 3 (agent mới, chỉ phần vừa sửa; trần 3 vòng).** copy-reviewer 0 chặn (đối chiếu trên trang thật
+và engine: mọi dòng 0 từ tô vắng khỏi mọi danh sách BM25, mọi dòng có từ tô — kể cả dòng chỉ tô trong câu ngữ cảnh —
+nằm trong danh sách BM25). code-reviewer 1 chặn, chỉ ở test: các ca ghim 2 dạng câu dense để `folded` và `context`
+luôn cùng giá trị, nên chọn câu theo `folded` vẫn xanh (lần thứ 2 trong commit này gặp kiểu "ca thử không tách được 2
+cách viết"). Theo trần 3 vòng Claude dừng, báo Thy; Thy cho commit (2026-12-09) → Claude làm phương án đã đề xuất: thêm
+4 ca test có `folded` ≠ `context` và `searched` đổi khi `context` giữ nguyên, không đụng code sản phẩm; tự làm hỏng cách
+chọn câu 8 kiểu (theo `folded`, `context && folded`, `context || folded`, ghép với `searched` 2 kiểu, luôn tắt, luôn
+bật, đảo) → cả 8 làm test đỏ. Không gọi vòng 4.
+
+**Commit 3 — NIT để lại (chưa sửa; Thy xem, sửa ở PR chạm file đó).**
+- *Thêm ở vòng 3*: 3 tên cho cùng một thứ trong chú giải và thuật ngữ ("the passage", "its own text", "a passage's
+  original text") — gợi ý câu cuối "A passage with no marked word in either place was found by dense similarity alone."
+  (**Thy quyết**); kiểu lỗi "2 tham số boolean luôn cùng giá trị trong các ca ghim" lặp ở hàm chữ → đề xuất test máy:
+  với hàm chữ thuần có ≥ 2 tham số boolean, so cả ma trận tổ hợp với bảng kỳ vọng viết tay (lỗi reviewer bắt lần 2 →
+  luật máy).
+- *Thêm ở vòng 2*: lời gọi `matchLegend` trong `PassagesBlock` không có test máy (đổi `withContext` thành
+  `settings.context` thì "No chunking" + công tắc bật nói sai mà mọi cổng vẫn xanh) → gom `matcher` + `unmarkedRow` +
+  lời gọi vào một hàm thuần có test; `MATCH_METHOD` chỉ nói "passage words", chưa nhắc câu ngữ cảnh; ở khổ 1024 mục
+  "Matched word" thêm 1 dòng khi công tắc bật, tăng khoảng trống dưới hộp Key numbers.
+- *Chữ (copy-reviewer)*: (1) bước 8 của bản đồ gộp 2 ý, chủ thể "Retrieval … marks" trong khi trang mới là bên tô;
+  (2) "matched with a word of" + mệnh đề dấu treo sau dấu phẩy — đề xuất tách câu; (3) câu Dense "not marked with
+  Dense: it compares…" cụt, "it" mơ hồ; (4) `MATCH_METHOD` không nói khớp với gì; (5) `MATCH_LIMIT` một câu 3 ý, "little
+  weight" lỏng ở cách chia Semantic → "less weight than a rare one"; (6) `MATCH_TERM`: "that switch" thiếu từ đứng
+  trước, "original text" lệch nhãn "original language", không nói tô ở khối nào; (7) "any of the queries searched" khi
+  chỉ có 1 câu (Rewrite, HyDE); (8) Method BM25 có từ trước: "a question typed without diacritics" nay nên là "a query
+  written…"; ví dụ "là" / "có" ở khối 05 chưa có chú nghĩa. **Thy quyết**: "marked" hay "highlighted" ("marked" đang
+  mang nghĩa "gắn nhãn" ở chỗ khác của trang); thêm dòng Limits "câu không dấu → từ khác nghĩa viết giống nhau được tô
+  và chấm như một từ" (dòng đầu khi mở trang tô cả "bật" lẫn "bất" cho "bat"); chú nghĩa "diacritics" một lần.
+- *Trình bày (ux-reviewer)*: chú giải "Matched word" là mục dài nhất của hộp chú giải ở 375 (**Thy quyết** có rút câu không); mẫu "a" dễ đọc
+  nhầm thành mạo từ; với HyDE mật độ từ tô cao tới mức phần tô kém phân biệt; người không đọc tiếng Việt không biết nghĩa của từ
+  được tô (cần dữ liệu dịch theo từ — **Thy quyết**); chú giải vẫn hiện khi danh sách rỗng; đệm 2px của `<mark>` tạo
+  khe trước dấu câu; đổi Dense ↔ BM25 làm 1 đoạn ở 375 dài thêm 1 dòng; có từ trước: URL dài tràn cột chữ ở 375 (trang
+  không cuộn ngang) → `overflow-wrap: anywhere`.
+- *Code + test (code-reviewer)*: `tokenSpans` trả null thì bỏ tô cả đoạn dù BM25 vẫn chấm (0 / 837 chuỗi hiện tại) →
+  thêm kiểm ở bước dựng file demo; bảng chữ của test ngẫu nhiên thiếu U+FE0E; ký tự vô hình / NFD viết thô trong
+  `test_highlight.py` → viết bằng `\u…`; 2 script đo trên dữ liệu thật không vào CI; comment đầu `highlight.ts` ghi
+  "đối chiếu với `searchBm25`" (thật ra là danh sách của `retrieve`); `tokens.map(foldToken)` thừa trong `queryTerms`;
+  cỡ chữ `text-[12.5px]` viết tại chỗ ở mục chú giải; `MATCH_METHOD` nói "in the list above" cả khi đang chọn Dense.
+- *Hợp đồng UI (consistency-auditor)*: `docs/design/ui-contract.md` chưa có dòng `UI-0037-…` cho việc tô sáng.
+- *Máy đo của Claude*: `states_extra.mjs` phần đối chiếu từ tô với câu hỏi chưa hề chạy (bộ chọn sai) — phép đối chiếu
+  độc lập của ux-reviewer trên trang thật thay cho nó (số của reviewer, Claude chưa đo lại nên không ghi ở đây).

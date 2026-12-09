@@ -111,7 +111,8 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     optional: false,
     status: "on-page",
     block: "passages",
-    what: "Finds candidate passages with BM25, dense similarity or both fused with RRF. Two other fusion methods (weighted, DBSF) come in a later version.",
+    // RAG PR 3b commit 3: từ khớp của BM25 được tô trong danh sách kết quả (ADR-0037 D4)
+    what: "Finds candidate passages with BM25, dense similarity or both fused with RRF, and marks the words BM25 matched in each ranked passage. Two other fusion methods (weighted, DBSF) come in a later version.",
   },
   {
     number: 9,
@@ -670,6 +671,75 @@ export function showEmoji(text: string): string {
     .replaceAll(THREADS_EMOJI, "[emoji]")
     .replace(FLAG, (flag) => (FRENCH_FLAGS.has(flag) ? "[French flag]" : "[flag]"));
 }
+
+// ---- Tô sáng từ khớp của BM25 (RAG PR 3b commit 3; ADR-0037 D4) ----
+// Thy chọn 2026-12-01: chỉ tô từ khớp (không bảng điểm góp từng từ), tô cả trong câu ngữ cảnh, Dense không tô + một câu
+// lý do, câu tự gõ cũng tô. Vị trí từ khớp do engine tính trên chữ GỐC (`matchSpans`); trang hiện chữ qua `showEmoji`
+// nên cắt chữ gốc theo vị trí rồi mới đổi từng mảnh — nối các mảnh phải ra đúng `showEmoji(cả chuỗi)` (test).
+export type TextPart = { text: string; match: boolean };
+
+export function markedParts(text: string, spans: readonly { start: number; end: number }[]): TextPart[] {
+  const parts: TextPart[] = [];
+  // `▓` cuối mảnh mà ký tự kế tiếp (đầu mảnh sau) dính liền → thêm dấu cách như `showEmoji` làm trên cả chuỗi
+  const shown = (piece: string, next: string) => {
+    const glued = piece.endsWith(THREADS_EMOJI) && next !== "" && !/[\s▓]/.test(next[0]);
+    return glued ? `${showEmoji(piece)} ` : showEmoji(piece);
+  };
+  let at = 0;
+  for (const span of spans) {
+    if (span.start > at) parts.push({ text: shown(text.slice(at, span.start), text.slice(span.start)), match: false });
+    parts.push({ text: shown(text.slice(span.start, span.end), text.slice(span.end)), match: true });
+    at = span.end;
+  }
+  if (at < text.length) parts.push({ text: shown(text.slice(at), ""), match: false });
+  return parts;
+}
+
+// Chú giải cạnh danh sách kết quả. `ranker` = bộ tìm THẬT SỰ xếp danh sách (`rankedBy`): khi Hybrid rơi về BM25 thì
+// không đoạn nào "chỉ do dense tìm thấy". Câu nói từ khớp với CÁI GÌ lấy từ `searchedText` (luật `ADR0037-searched-text`).
+// `folded` = có câu BM25 tìm ở chế độ bỏ dấu (ADR-0038 D3; Q1 — câu mở trang — là câu không dấu): không nói thì người
+// xem thấy "lắm" được tô cho "lam" sẽ tưởng lỗi. `unmarkedRow` = có dòng đang hiện không mang từ tô nào (chỉ xảy ra khi
+// Hybrid trộn 2 danh sách: BM25 không bao giờ xếp đoạn điểm 0) — câu giải thích chỉ hiện khi có dòng như vậy.
+// `context` = công tắc câu ngữ cảnh đang có hiệu lực (`contextEffective`): từ trong câu ngữ cảnh gốc cũng được tô, nên
+// chú giải phải gọi tên cả chỗ đó (2 reviewer bắt 2026-12-08: có dòng chỉ mang từ tô trong câu ngữ cảnh).
+export const MATCH_NAME = "Matched word";
+export function matchLegend(
+  ranker: Retriever,
+  searched: Searched,
+  folded: boolean,
+  unmarkedRow: boolean,
+  context: boolean,
+): string {
+  if (ranker === "dense") {
+    return "not marked with Dense: it compares whole texts by meaning, as vectors, so no single word explains a score.";
+  }
+  const what = searchedText(searched);
+  const diacritics = !folded
+    ? ""
+    : searched === "queries"
+      ? "; a query without diacritics is compared with diacritics removed"
+      : `, compared with diacritics removed because ${what} has none`;
+  const where = context ? "a word of the passage, or of its context sentence, that" : "a word of the passage that";
+  const base = `${where} BM25 matched with a word of ${what}${diacritics}. Only original-language text is marked, because BM25 does not read the English translations.`;
+  // Khi chú giải đã tách "đoạn" và "câu ngữ cảnh", câu về dense phải nói cả 2 chỗ: dòng chỉ có từ tô trong câu ngữ
+  // cảnh là dòng BM25 CÓ tìm thấy (`unmarkedRow` đã tính cả câu ngữ cảnh) — copy-reviewer vòng 2 bắt 2026-12-08.
+  const nowhere = context ? "no marked word, in its own text or in its context sentence," : "no marked word";
+  return ranker === "hybrid" && unmarkedRow
+    ? `${base} A passage with ${nowhere} was found by dense similarity alone.`
+    : base;
+}
+
+// Câu thêm vào Method "BM25" của khối kết quả, dòng Limits, và mục thuật ngữ. Limits: trang chỉ tô từ khớp, không hiện
+// điểm góp của từng từ (Thy chọn 2026-12-01) → phải nói từ được tô chưa chắc là từ quan trọng (không có danh sách
+// stopword — ADR-0038 D3). Đo 2026-12-08 (`data/rag_demo/measure/highlight_unmarked.mjs`, file định dạng 3 sha256
+// 2b7c46f4e064): Hybrid, KHÔNG rerank, mọi cách chia × công tắc câu ngữ cảnh × 10 câu × 7 cách biến đổi = 910 cấu hình,
+// 9.112 dòng hiện ra, chỉ 1 dòng không có từ tô nào — gần như đoạn nào cũng chung ít nhất một từ thông dụng với câu hỏi.
+// Có rerank thì nhiều hơn (cross-encoder 97 / 9.100 dòng, Claude Haiku 72 / 9.107): rerank kéo đoạn chỉ dense tìm thấy lên.
+export const MATCH_METHOD = "With BM25 or Hybrid, the passage words that matched are marked in the list above.";
+export const MATCH_LIMIT =
+  "A marked word is not necessarily an important one: there is no list of stop words, so common words such as “là” (is) or “có” (have) are marked too, and BM25 gives them little weight. The page marks matches; it does not show how much each word adds to the score.";
+export const MATCH_TERM =
+  "A word in a passage’s original text, or in its context sentence when that switch is on, that BM25 matched with a word of the query. Matching follows BM25’s word rules: lower case, Vietnamese syllables, and diacritics removed when the query has none. Words are marked only when BM25 takes part (BM25 or Hybrid), and never in the English translations, which BM25 does not read.";
 
 // Bản TypeScript của `non_gold_kept` (`src/rag_demo/demo_file.py:483#non_gold_kept`): cặp (câu hỏi, đoạn) Haiku
 // giữ (điểm ≥ mức giữ) mà đoạn không trúng đáp án ở cách chia nào, cộng qua các câu hỏi (ADR-0040: trang công bố

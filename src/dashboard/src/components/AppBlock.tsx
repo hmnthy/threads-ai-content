@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import { partOfWhole } from "@/lib/landing";
 import { DEFINITION_TONE, TYPE } from "@/lib/typeScale";
@@ -296,16 +296,39 @@ export function topicOfUnit(topicOf: Record<string, string | null> | null, id: s
   return id in topicOf ? topicOf[id] : undefined;
 }
 
+// Chữ có từ được tô — MỘT kiểu cho mọi trang (design-system §6; RAG PR 3b: từ BM25 khớp trong đoạn nguồn, ADR-0037 D4).
+// Thẻ `<mark>` thật (trình đọc màn hình biết đây là chỗ đánh dấu); hai tín hiệu cùng lúc — nền amber nhạt + chữ đậm —
+// để màu không là tín hiệu duy nhất (A2); chữ giữ màu text-primary (không tô màu chữ để nhấn, T7). Trang tự cắt chữ
+// thành mảnh (`parts`); component không tìm từ. Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function MatchText({ parts }: { parts: readonly { text: string; match: boolean }[] }) {
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.match ? (
+          <mark key={i} className="rounded-[3px] bg-amber-soft px-0.5 font-semibold text-text-primary">
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={i}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+// `parts` (tuỳ chọn): cùng chữ với `text` nhưng đã cắt mảnh có từ được tô (`MatchText`); không truyền → chữ thường.
 export function UnitText({
   text,
   topic,
   topicCount = null,
   size = "body",
+  parts,
 }: {
   text: string | null;
   topic: UnitTopic;
   topicCount?: number | null;
   size?: "body" | "cell";
+  parts?: readonly { text: string; match: boolean }[];
 }) {
   const hasText = text !== null && text.trim() !== "";
   const context = !hasText
@@ -323,7 +346,7 @@ export function UnitText({
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className={TYPE.label}>{context}</span>
       <span className={size === "body" ? `${TYPE.body} text-text-primary` : `${TYPE.cell} text-text-primary`}>
-        {hasText ? text : "(no text)"}
+        {hasText ? parts ? <MatchText parts={parts} /> : text : "(no text)"}
       </span>
     </span>
   );

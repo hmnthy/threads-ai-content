@@ -9,6 +9,7 @@ import {
   H,
   Legend,
   LoadError,
+  MatchText,
   MethodSection,
   RangeSlider,
   Section,
@@ -38,6 +39,7 @@ import {
 import { chunkParts, cosineOf, haikuKeeps } from "@/lib/ragDemo/filters.ts";
 import { DEFAULT_PIPELINE, runPipeline, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
 import { RRF_K } from "@/lib/ragDemo/fuse.ts";
+import { matchSpans, queryMatcher, type QueryMatcher } from "@/lib/ragDemo/highlight.ts";
 import { TOP_N_DEFAULT, type Rerank } from "@/lib/ragDemo/rerank.ts";
 import {
   buildWayIndex,
@@ -98,6 +100,12 @@ import {
   goldRankNote,
   goldUnitsSentence,
   honestExamples,
+  markedParts,
+  MATCH_LIMIT,
+  MATCH_METHOD,
+  MATCH_NAME,
+  MATCH_TERM,
+  matchLegend,
   nonGoldKept,
   scoreText,
   showEmoji,
@@ -458,6 +466,23 @@ function PassagesBlock({
   // Câu tự gõ không có đoạn trúng nào để đánh dấu ★
   const goldChunks = new Set(typed ? [] : Object.values(question.gold_chunks[settings.way]).flat());
   const withContext = contextEffective(settings.way, settings.context);
+  // Từ khớp để tô (RAG PR 3b commit 3, ADR-0037 D4): từ của đúng các câu BM25 đã tìm trong lần chạy này. BM25 không chạy
+  // (Dense, "in progress", chưa có kết quả) → null: không tô gì, chú giải nói vì sao
+  const bm25Queries = result?.retrieval.bm25?.subQueries ?? null;
+  const matcher = useMemo(
+    () => (bm25Queries === null ? null : queryMatcher(bm25Queries.map((sub) => sub.text))),
+    [bm25Queries],
+  );
+  // Dòng đang hiện mà không có từ tô nào (chữ gốc lẫn câu ngữ cảnh BM25 đã đọc): chỉ có khi Hybrid trộn thêm danh sách
+  // dense — chú giải khi đó nói đoạn ấy do dense tìm thấy
+  const unmarkedRow =
+    matcher !== null &&
+    shown.some((row) => {
+      const passage = demo.passages[demo.ways[settings.way][row.chunk].passage];
+      const inContext =
+        withContext && passage.context !== null ? matchSpans(passage.context, matcher).length : 0;
+      return matchSpans(passage.text, matcher).length + inContext === 0;
+    });
   // Số câu con khi cách biến đổi qua bước gộp: điểm của dòng là tổng RRF (nhãn `scoreName`)
   const mergedQueries = transformMerges(settings.transform) ? subQueryRows(question, settings.transform).length : null;
   // Nguyên nhân "in progress" (chỉ file định dạng 2): phần chờ nào cấu hình đang cần
@@ -566,6 +591,13 @@ function PassagesBlock({
               fallbackNote={bm25Only ? inProgressText("hybrid", cause) : null}
               shown={shown}
               legend={contextCopy(pending).legend}
+              matchRule={matchLegend(
+                ranker,
+                searched,
+                matcher !== null && matcher.folded.size > 0,
+                unmarkedRow,
+                withContext,
+              )}
             />
           )
         }
@@ -587,6 +619,7 @@ function PassagesBlock({
                   isGold={goldChunks.has(row.chunk)}
                   withContext={withContext}
                   mergedQueries={mergedQueries}
+                  matcher={matcher}
                 />
               ))}
             </ol>
@@ -599,7 +632,7 @@ function PassagesBlock({
           {
             title: "BM25",
             plain:
-              "Scores a passage by the query words it contains, giving more weight to rare words and less to long passages. Words are Vietnamese syllables; a question typed without diacritics is matched against passages with diacritics removed.",
+              `Scores a passage by the query words it contains, giving more weight to rare words and less to long passages. Words are Vietnamese syllables; a question typed without diacritics is matched against passages with diacritics removed. ${MATCH_METHOD}`,
             formula: [
               "score(q, d) = Σ_(t ∈ q) IDF(t) · f(t, d) ÷ (f(t, d) + k_1 · (1 − b + b · |d| ÷ avgdl))",
               "IDF(t) = ln(1 + (N − n(t) + 0.5) ÷ (n(t) + 0.5))",
@@ -658,6 +691,7 @@ function PassagesBlock({
           "The cross-encoder is run with a limit of 1,024 tokens per question–passage pair (a design choice; the model accepts more); every pair in this demo fits, so nothing is cut.",
           "With 19 content units, a different setup often moves the answer by only a few ranks; the page shows mechanisms, not which setup is best.",
           ...BM25_SLIDER_LIMITS,
+          MATCH_LIMIT,
         ]}
       />
     </Section>
@@ -721,12 +755,14 @@ function PassagesNotes({
   fallbackNote,
   shown,
   legend,
+  matchRule,
   hasAnswer,
 }: {
   settings: Settings;
   fallbackNote: string | null;
   shown: Row[];
   legend: string;
+  matchRule: string;
   hasAnswer: boolean; // câu tự gõ: không đoạn nào mang ★ → bỏ mục ★ khỏi chú giải
 }) {
   return (
@@ -747,6 +783,7 @@ function PassagesNotes({
         acrossCut={shown.length > K}
         context={contextEffective(settings.way, settings.context)}
         contextRule={legend}
+        matchRule={matchRule}
       />
     </div>
   );
@@ -759,6 +796,7 @@ function PassageLegend({
   acrossCut,
   context,
   contextRule,
+  matchRule,
 }: {
   hasAnswer: boolean;
   rerank: Rerank;
@@ -766,6 +804,7 @@ function PassageLegend({
   acrossCut: boolean;
   context: boolean;
   contextRule: string;
+  matchRule: string;
 }) {
   const items = [
     // copy-reviewer 2026-11-12: "covers" nói quá — đoạn chỉ cần chạm phần chứa ý
@@ -797,6 +836,16 @@ function PassageLegend({
       rule: contextRule,
     });
   }
+  // Từ BM25 khớp (RAG PR 3b commit 3): mục luôn có — với Dense, câu nói vì sao không từ nào được tô
+  items.push({
+    mark: (
+      <span aria-hidden="true" className="text-[12.5px]">
+        <MatchText parts={[{ text: "a", match: true }]} />
+      </span>
+    ),
+    name: MATCH_NAME,
+    rule: matchRule,
+  });
   // `[emoji]` / `[French flag]` hiện trong chữ đoạn → chú giải tại chỗ (reviewer 2026-11-12)
   items.push({
     mark: <Mark>[ ]</Mark>,
@@ -825,6 +874,7 @@ function PassageRow({
   isGold,
   withContext,
   mergedQueries,
+  matcher,
 }: {
   demo: DemoFile;
   way: Way;
@@ -835,6 +885,7 @@ function PassageRow({
   isGold: boolean;
   withContext: boolean;
   mergedQueries: number | null;
+  matcher: QueryMatcher | null; // null = BM25 không chạy → không tô
 }) {
   const chunk = demo.ways[way][row.chunk];
   const passage = demo.passages[chunk.passage];
@@ -867,8 +918,8 @@ function PassageRow({
           {monthText(unit.month)} · {partText(chunkParts(demo, way, row.chunk))}
           {labels.length > 0 ? ` · ${labels.join(" · ")}` : ""}
         </span>
-        {withContext ? <ContextText demo={demo} passage={passage} /> : null}
-        <PassageText demo={demo} passage={passage} unit={unit} />
+        {withContext ? <ContextText demo={demo} passage={passage} matcher={matcher} /> : null}
+        <PassageText demo={demo} passage={passage} unit={unit} matcher={matcher} />
       </div>
     </li>
   );
@@ -877,7 +928,15 @@ function PassageRow({
 // Câu ngữ cảnh của một đoạn (ADR-0037 D7, Anthropic "Contextual Retrieval" 2024): bản tiếng Anh trước, chữ gốc ngay
 // dưới (luật song ngữ), ghi model + phiên bản prompt (UI-0037-static-precomputed). Đoạn trùng cả bài: không có câu nào
 // → không hiện gì (chú giải "¶ Context sentence" nói điều này)
-function ContextText({ demo, passage }: { demo: DemoFile; passage: Passage }) {
+function ContextText({
+  demo,
+  passage,
+  matcher = null,
+}: {
+  demo: DemoFile;
+  passage: Passage;
+  matcher?: QueryMatcher | null;
+}) {
   if (passage.context === null) return null;
   return (
     // Viền XÁM (Thy chọn 2026-11-26, ux-reviewer: amber dành cho thứ bấm được + khung ANSWER)
@@ -887,7 +946,9 @@ function ContextText({ demo, passage }: { demo: DemoFile; passage: Passage }) {
       </span>
       <span className={`${TYPE.body} text-text-primary`}>{showEmoji(passage.context_en ?? "")}</span>
       <span className={TYPE.label}>{contextCopy(pendingOf(demo)).originalLabel}</span>
-      <span className={`${TYPE.body} text-text-primary`}>{showEmoji(passage.context)}</span>
+      <span className={`${TYPE.body} text-text-primary`}>
+        <OriginalText text={passage.context} matcher={matcher} />
+      </span>
     </span>
   );
 }
@@ -900,11 +961,13 @@ function PassageText({
   passage,
   unit,
   withTopic = true,
+  matcher = null,
 }: {
   demo: DemoFile;
   passage: Passage;
   unit: Unit;
   withTopic?: boolean;
+  matcher?: QueryMatcher | null; // chỉ danh sách xếp hạng truyền vào; khối Loading / Chunking không tô
 }) {
   return (
     <>
@@ -916,7 +979,11 @@ function PassageText({
         <span className={`${TYPE.body} text-text-primary`}>{showEmoji(passage.en)}</span>
       </span>
       {withTopic ? (
-        <UnitText text={showEmoji(passage.text)} topic={unitTopic(unit)} />
+        <UnitText
+          text={showEmoji(passage.text)}
+          topic={unitTopic(unit)}
+          parts={matcher === null ? undefined : markedParts(passage.text, matchSpans(passage.text, matcher))}
+        />
       ) : (
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className={TYPE.label}>Original language</span>
@@ -925,6 +992,13 @@ function PassageText({
       )}
     </>
   );
+}
+
+// Chữ gốc BM25 đọc (đoạn hoặc câu ngữ cảnh): tô từ khớp khi có `matcher`, không thì chữ thường — cả hai qua `showEmoji`.
+// Bản dịch tiếng Anh không đi qua đây: BM25 không đọc bản dịch nên không có gì để tô
+function OriginalText({ text, matcher }: { text: string; matcher: QueryMatcher | null }) {
+  if (matcher === null) return <>{showEmoji(text)}</>;
+  return <MatchText parts={markedParts(text, matchSpans(text, matcher))} />;
 }
 
 function unitTopic(unit: Unit): string | null {
@@ -2265,6 +2339,8 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           term: "Top-K",
           plain: `How many passages the page shows: the first ${K} (a design choice). Passages tied with the ${K}th are shown too, marked “tied across the cut”.`,
         },
+        // RAG PR 3b commit 3
+        { id: "matched-word", term: MATCH_NAME, plain: MATCH_TERM },
         {
           id: "extra-partly",
           term: "Extra “partly answers”",

@@ -38,14 +38,68 @@ const TONE_ON_FIRST_VOWEL: Record<string, string> = {
   uỵ: "ụy",
 };
 
+function toneOnFirstVowel(token: string): string {
+  return token.replace(TONE_ON_LAST_VOWEL, (cluster) => TONE_ON_FIRST_VOWEL[cluster] ?? cluster);
+}
+
+function normalizeCase(text: string): string {
+  return text.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 // Token theo âm tiết, không stopword; giữ số như `1,0`; dấu gạch và dấu nháy tách token (ADR-0038 D3, ADR-0039 D4).
 export function tokenize(text: string): string[] {
   const visible = text.replace(EMOJI_KEYCAP, " ").replace(EMOJI_STYLE_MARKS, "");
-  const normalized = visible.normalize("NFC").toLowerCase().normalize("NFC");
-  const tokens = normalized.match(TOKEN_PATTERN) ?? [];
-  return tokens.map((token) =>
-    token.replace(TONE_ON_LAST_VOWEL, (cluster) => TONE_ON_FIRST_VOWEL[cluster] ?? cluster),
-  );
+  const tokens = normalizeCase(visible).match(TOKEN_PATTERN) ?? [];
+  return tokens.map(toneOnFirstVowel);
+}
+
+// Token kèm vị trí trong chữ GỐC (đơn vị UTF-16, `end` không tính) — để trang tô sáng từ khớp (ADR-0037 D4, RAG PR 3b).
+// `tokenize` bỏ ký tự kèm emoji rồi chuẩn hoá cả chuỗi nên mất vị trí; ở đây chuẩn hoá từng cụm "một ký tự không phải
+// dấu + các dấu theo sau" và nhớ cụm nào đến từ đâu. Nối các cụm phải ra đúng chuỗi `tokenize` thấy; chữ mà chuẩn hoá
+// phụ thuộc cụm bên cạnh (jamo tiếng Hàn ghép 2 cụm, sigma cuối từ của tiếng Hy Lạp) → null: không có vị trí đáng tin,
+// trang không tô gì thay vì tô lệch.
+export type TokenSpan = { token: string; start: number; end: number };
+
+const CLUSTER = /\P{M}\p{M}*|\p{M}+/gu;
+const EMOJI_MARK = /[\uFE00-\uFE0F\u20E3]/u;
+
+export function tokenSpans(text: string): TokenSpan[] | null {
+  // Cùng 2 phép thay của `tokenize`: khung số → 1 dấu cách, dấu kiểu emoji → bỏ; `origin[i]` = vị trí gốc của ký tự i
+  let visible = "";
+  const origin: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text[i];
+    if (unit === "\uFE0F" && text[i + 1] === "\u20E3") {
+      visible += " ";
+      origin.push(i);
+      i += 1;
+    } else if (unit === "\u20E3") {
+      visible += " ";
+      origin.push(i);
+    } else if (unit < "\uFE00" || unit > "\uFE0F") {
+      visible += unit;
+      origin.push(i);
+    }
+  }
+  origin.push(text.length);
+  let normalized = "";
+  const startOf: number[] = [];
+  const endOf: number[] = [];
+  for (const cluster of visible.matchAll(CLUSTER)) {
+    const piece = normalizeCase(cluster[0]);
+    for (let k = 0; k < piece.length; k += 1) {
+      startOf.push(origin[cluster.index]);
+      endOf.push(origin[cluster.index + cluster[0].length]);
+    }
+    normalized += piece;
+  }
+  if (normalized !== normalizeCase(visible)) return null;
+  return [...normalized.matchAll(TOKEN_PATTERN)].map((match) => {
+    let end = endOf[match.index + match[0].length - 1];
+    // Dấu kiểu emoji / khung số ngay sau token thuộc cùng một hình với ký tự cuối (1️⃣): tô cả hình, không cắt đôi
+    while (end < text.length && EMOJI_MARK.test(text[end])) end += 1;
+    return { token: toneOnFirstVowel(match[0]), start: startOf[match.index], end };
+  });
 }
 
 // `đ` không có dấu tách rời trong Unicode nên NFD không bỏ được, phải đổi tay.
@@ -133,7 +187,14 @@ export type Bm25Result = {
   ranked: RankedChunk[];
 };
 
-// Câu có ít nhất một chữ có dấu so khớp bản có dấu, câu không dấu so khớp bản bỏ dấu (ADR-0038 D3).
+// Chế độ dấu + các từ BM25 thật sự đem so của một câu: câu có ít nhất một chữ có dấu so khớp bản có dấu, câu không dấu
+// so khớp bản bỏ dấu (ADR-0038 D3). Một nguồn cho `searchBm25` và cho phần tô sáng từ khớp (`highlight.ts`).
+export function queryTerms(question: string): { mode: "accented" | "folded"; query: string[] } {
+  const tokens = tokenize(question);
+  const accented = tokens.some((token) => foldToken(token) !== token);
+  return { mode: accented ? "accented" : "folded", query: accented ? tokens : tokens.map(foldToken) };
+}
+
 // `candidates` = chunk còn lại sau lọc metadata: chỉ loại đoạn, IDF và độ dài trung bình vẫn của cả kho
 // (ADR-0041, bảng từng bước).
 export function searchBm25(
@@ -142,14 +203,7 @@ export function searchBm25(
   params: Bm25Params = DEFAULT_BM25,
   candidates?: readonly number[],
 ): Bm25Result {
-  const tokens = tokenize(question);
-  const accented = tokens.some((token) => foldToken(token) !== token);
-  const query = accented ? tokens : tokens.map(foldToken);
-  const scores = scoreDocs(accented ? index.accented : index.folded, query, params);
-  return {
-    mode: accented ? "accented" : "folded",
-    query,
-    scores,
-    ranked: rankBm25(scores, candidates),
-  };
+  const { mode, query } = queryTerms(question);
+  const scores = scoreDocs(mode === "accented" ? index.accented : index.folded, query, params);
+  return { mode, query, scores, ranked: rankBm25(scores, candidates) };
 }

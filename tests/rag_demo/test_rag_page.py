@@ -928,3 +928,133 @@ def test_bm25_formula_line_says_as_set_above_only_when_sliders_show(tmp_path: Pa
     assert got[2] == (
         f"k_1 = 1.25, b = 1 (kept from the sliders, which appear with BM25 or Hybrid; {tail}"
     )
+
+
+def part(text: str, match: bool = False) -> dict[str, Any]:
+    return {"text": text, "match": match}
+
+
+def test_marked_parts_cut_the_raw_text_and_show_placeholders_like_show_emoji(
+    tmp_path: Path,
+) -> None:
+    # RAG PR 3b commit 3: vị trí từ khớp tính trên chữ GỐC; trang hiện chữ qua `showEmoji`. Cắt rồi
+    # mới đổi từng mảnh phải ra đúng chữ `showEmoji` cho cả chuỗi — kể cả dấu cách chèn sau "▓"
+    # dính chữ khi chữ dính đó nằm ở mảnh kế tiếp. Vị trí theo đơn vị UTF-16 (cờ = 4 đơn vị)
+    cases: list[tuple[str, list[dict[str, int]], list[dict[str, Any]]]] = [
+        (
+            "▓But đi làm",
+            [{"start": 1, "end": 4}, {"start": 8, "end": 11}],
+            [part("[emoji] "), part("But", True), part(" đi "), part("làm", True)],
+        ),
+        ("a▓ b", [{"start": 3, "end": 4}], [part("a[emoji] "), part("b", True)]),
+        ("🇫🇷 Pháp", [{"start": 5, "end": 9}], [part("[French flag] "), part("Pháp", True)]),
+        # từ khớp đứng đầu và cuối chuỗi: không sinh mảnh rỗng
+        ("đi▓", [{"start": 0, "end": 2}], [part("đi", True), part("[emoji]")]),
+        ("xin chào", [{"start": 4, "end": 8}], [part("xin "), part("chào", True)]),
+        ("không khớp ▓x", [], [part("không khớp [emoji] x")]),
+        ("", [], []),
+    ]
+    got = call(
+        tmp_path,
+        [{"fn": "markedParts", "args": [text, spans]} for text, spans, _ in cases]
+        + [{"fn": "showEmoji", "args": [text]} for text, _, _ in cases],
+    )
+    for i, (text, _, expected) in enumerate(cases):
+        assert got[i] == expected, text
+        assert "".join(p["text"] for p in got[i]) == got[len(cases) + i], text
+
+
+def test_match_legend_says_what_was_matched_and_why_dense_marks_nothing(tmp_path: Path) -> None:
+    # Thy chọn 2026-12-01: Dense không tô + một câu lý do. Câu nói khớp với CÁI GÌ theo trục
+    # `Searched`. Tham số 3 = có câu tìm ở chế độ bỏ dấu (Q1, câu mở trang, là câu không dấu);
+    # tham số 4 = có dòng đang hiện không mang từ tô nào (chỉ khi Hybrid trộn thêm danh sách dense);
+    # tham số 5 = công tắc câu ngữ cảnh có hiệu lực
+    got = call(
+        tmp_path,
+        [
+            {"fn": "matchLegend", "args": ["bm25", "question", False, False, False]},
+            {"fn": "matchLegend", "args": ["bm25", "queries", False, False, False]},
+            {"fn": "matchLegend", "args": ["bm25", "typed", False, False, False]},
+            {"fn": "matchLegend", "args": ["bm25", "question", True, False, False]},
+            {"fn": "matchLegend", "args": ["bm25", "queries", True, False, False]},
+            {"fn": "matchLegend", "args": ["bm25", "typed", True, False, False]},
+            {"fn": "matchLegend", "args": ["hybrid", "question", False, True, False]},
+            {"fn": "matchLegend", "args": ["hybrid", "question", False, False, False]},
+            # BM25 không bao giờ xếp đoạn điểm 0: cờ "dòng không từ tô" không sinh câu về dense
+            {"fn": "matchLegend", "args": ["bm25", "question", False, True, False]},
+            {"fn": "matchLegend", "args": ["dense", "question", True, True, True]},
+            {"fn": "matchLegend", "args": ["dense", "queries", False, False, False]},
+            {"fn": "rankedBy", "args": ["hybrid", "bm25-only"]},
+            # công tắc câu ngữ cảnh có hiệu lực: từ trong câu ngữ cảnh cũng được tô, chú giải nêu nó
+            {"fn": "matchLegend", "args": ["bm25", "question", False, False, True]},
+            {"fn": "matchLegend", "args": ["bm25", "queries", True, False, True]},
+            # Hybrid + câu ngữ cảnh + có dòng không từ tô (ghim thứ tự ghép khi có mệnh đề dấu)
+            {"fn": "matchLegend", "args": ["hybrid", "question", True, True, True]},
+            # Hybrid + câu ngữ cảnh, mọi dòng đều có từ tô: không có câu về dense
+            {"fn": "matchLegend", "args": ["hybrid", "queries", False, False, True]},
+            # Các ca có `folded` ≠ `context`, và `searched` đổi khi `context` giữ nguyên
+            # (code-reviewer vòng 3: các ca trên để 2 tham số luôn cùng giá trị, nên chọn câu
+            # dense theo `folded` thay vì `context` vẫn xanh). Ca đầu = trạng thái có thật trên
+            # trang: Q6 (có dấu), một đoạn mỗi bài, công tắc bật, Hybrid + cross-encoder
+            {"fn": "matchLegend", "args": ["hybrid", "question", False, True, True]},
+            {"fn": "matchLegend", "args": ["hybrid", "question", True, True, False]},
+            {"fn": "matchLegend", "args": ["hybrid", "queries", False, True, True]},
+            {"fn": "matchLegend", "args": ["hybrid", "queries", False, True, False]},
+        ],
+    )
+    only = (
+        " Only original-language text is marked, because BM25 does not read the English "
+        "translations."
+    )
+    lead = "a word of the passage that BM25 matched with a word of "
+    assert got[0] == f"{lead}the question.{only}"
+    assert got[1] == f"{lead}any of the queries searched (block 06).{only}"
+    assert got[2] == f"{lead}your question.{only}"
+    assert got[3] == (
+        f"{lead}the question, compared with diacritics removed because the question has none.{only}"
+    )
+    assert got[4] == (
+        f"{lead}any of the queries searched (block 06); a query without diacritics is compared "
+        f"with diacritics removed.{only}"
+    )
+    assert got[5] == (
+        f"{lead}your question, compared with diacritics removed because your question has none."
+        f"{only}"
+    )
+    dense_only = " A passage with no marked word was found by dense similarity alone."
+    assert got[6] == f"{lead}the question.{only}{dense_only}"
+    assert got[7] == got[8] == got[0]
+    dense = (
+        "not marked with Dense: it compares whole texts by meaning, as vectors, so no single "
+        "word explains a score."
+    )
+    assert got[9] == got[10] == dense
+    # Hybrid rơi về BM25 (file định dạng 2): trang đưa "bm25" vào `matchLegend`, không phải "hybrid"
+    assert got[11] == "bm25"
+    with_context = (
+        "a word of the passage, or of its context sentence, that BM25 matched with a word of "
+    )
+    assert got[12] == f"{with_context}the question.{only}"
+    assert got[13] == (
+        f"{with_context}any of the queries searched (block 06); a query without diacritics is "
+        f"compared with diacritics removed.{only}"
+    )
+    # Chú giải đã tách "đoạn" và "câu ngữ cảnh" → câu về dense nói cả 2 chỗ: dòng chỉ có từ tô trong
+    # câu ngữ cảnh là dòng BM25 có tìm thấy, không phải "chỉ do dense" (copy-reviewer vòng 2)
+    assert got[14] == (
+        f"{with_context}the question, compared with diacritics removed because the question has "
+        f"none.{only} A passage with no marked word, in its own text or in its context sentence, "
+        "was found by dense similarity alone."
+    )
+    assert got[15] == f"{with_context}any of the queries searched (block 06).{only}"
+    both = " A passage with no marked word, in its own text or in its context sentence, was found"
+    assert got[16] == f"{with_context}the question.{only}{both} by dense similarity alone."
+    assert got[17] == (
+        f"{lead}the question, compared with diacritics removed because the question has none."
+        f"{only}{dense_only}"
+    )
+    assert got[18] == (
+        f"{with_context}any of the queries searched (block 06).{only}{both} by dense similarity "
+        "alone."
+    )
+    assert got[19] == f"{lead}any of the queries searched (block 06).{only}{dense_only}"

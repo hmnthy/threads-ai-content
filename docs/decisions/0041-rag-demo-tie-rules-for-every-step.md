@@ -153,7 +153,7 @@
    Giá trị thanh kéo (α, λ, ngưỡng gần trùng, k1, b) = số nguyên i / 100 trước khi dùng, và
    1 − α, 1 − λ, 1 − b tính là (100 − i) / 100, để bước 0,1 không thành 0,30000000000000004. Trước commit engine đầu tiên
    (2026-11-10) `scoreDocs` nhận b rồi tự tính `1 - b`; từ commit đó nó nhận cả 1 − b tính sẵn từ vị
-   trí thanh kéo (`src/dashboard/src/lib/ragDemo/bm25.ts:89#bm25Params`; α qua `rank.ts:69#slider`) (đo 2026-11-09 trên lưới thanh kéo b 0–1 bước 0,05 × k1 0–3 bước 0,05 × 10 câu gốc
+   trí thanh kéo (`src/dashboard/src/lib/ragDemo/bm25.ts:143#bm25Params`; α qua `rank.ts:69#slider`) (đo 2026-11-09 trên lưới thanh kéo b 0–1 bước 0,05 × k1 0–3 bước 0,05 × 10 câu gốc
    × 7 cách chia × mọi chunk: 6 / 21 giá trị b cho `1 - i/100` khác `(100 - i)/100`; 149.406 / 5.866.980 điểm thô
    khác (2,5 %), 0 điểm khác sau làm tròn 6 chữ số — không đổi thứ hạng nào, nhưng engine và test đối chiếu cần một
    luật duy nhất). Khoảng và bước của thanh kéo (lựa
