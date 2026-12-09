@@ -1016,7 +1016,8 @@ function PipelineMapBlock() {
       title: "Stage 1 — Indexing",
       note: "Prepares the content units so they can be searched, before any question is asked. Here most of it was done in advance; the BM25 word counts are rebuilt in your browser when you change the chunking.",
     },
-    { key: "generation", title: "Stage 2 — Generation", note: "Runs for each question: find, rerank, then (in a full RAG system) write an answer." },
+    // NIT PR 3a commit 3: ghi chú chưa có bước biến đổi câu hỏi (bước 7)
+    { key: "generation", title: "Stage 2 — Generation", note: "Runs for each question: rewrite it if an option is chosen, find, rerank, then (in a full RAG system) write an answer." },
   ] as const;
   return (
     <Section
@@ -1317,7 +1318,7 @@ function TransformBlock({
       n={ragNumber("transform")}
       short={ragShort("transform")}
       title="Rewrite the question before searching"
-      purpose="Whether the question is searched as it is or rewritten first, and the exact queries each option sends to retrieval."
+      purpose="Whether the question is searched as it is or rewritten first, and the exact queries the chosen option sends to retrieval."
     >
       <div className="flex flex-col gap-5">
         <TransformControls
@@ -1348,7 +1349,8 @@ function TransformBlock({
         points={[
           // copy-reviewer vòng 1: ý "How it works" lặp câu dưới nút → bỏ. Lỗi chặn: expand thêm từ tiếng Pháp / Anh, câu
           // gốc giữ ngôn ngữ của nó (Q6 tiếng Pháp)
-          "**Language:** Claude Haiku writes its queries in Vietnamese, the main language of the posts, whatever the language of the question; they can keep French or English terms the posts might use, and an expansion adds some on purpose. The original question, when it is searched, keeps its own language.",
+          // NIT PR 3a commit 3: "an expansion" ≠ nhãn nút "Expand"; "on purpose" → lý do thật (prompt `TRANSFORM_SYSTEM`)
+          "**Language:** Claude Haiku writes its queries in Vietnamese, the main language of the posts, whatever the language of the question; they can keep French or English terms the posts might use, and the Expand list adds some because its prompt asks for them. The original question, when it is searched, keeps its own language.",
           pending.transformed
             ? "**Dense similarity:** not computed yet for rewritten queries in this demo file, so with a rewrite Dense shows “in progress” and Hybrid ranks by BM25 alone."
             : `**Each retriever:** whichever retrievers are chosen in block ${ragNumber("passages")} search every query; with several queries, each retriever merges its own lists by rank before Hybrid combines BM25 and dense.`,
@@ -1360,13 +1362,16 @@ function TransformBlock({
             term: transformMerges(settings.transform) ? "merge" : "rewriting",
             note: transformMerges(settings.transform)
               ? `Their ranked lists are merged by rank (RRF, k = ${RRF_K}).`
-              : "One ranked list, used as it is.",
+              : // NIT PR 3a commit 3: "used as it is" lệch khi Hybrid (vẫn hợp BM25 + dense) — chỉ nói không gộp giữa các câu
+                "A single query: no lists of queries to merge.",
           },
           {
             value: count(written),
             label: "Written by Claude Haiku",
             share: { part: written, whole: rows.length, of: `${count(rows.length)} ${rows.length === 1 ? "query" : "queries"}` },
-            note: `Written in advance, prompt version ${version}.`,
+            term: "rewriting",
+            // NIT PR 3a commit 3: ô = 0 (No rewrite) từng vẫn ghi "Written in advance…"
+            note: written === 0 ? "This option searches the question only." : `Written in advance, prompt version ${version}.`,
           },
         ]}
         below={
@@ -1384,7 +1389,7 @@ function TransformBlock({
                     <span className={TYPE.label}>
                       {row.written === "question"
                         ? "English (translation, for reading only)"
-                        : `English (written by Claude Haiku 5.5 with the query, prompt version ${version})`}
+                        : `English (written by Claude Haiku 5.5 in the same reply as the query, prompt version ${version})`}
                     </span>
                     <span className={`${TYPE.body} text-text-primary`}>{showEmoji(row.english)}</span>
                   </span>
@@ -1403,20 +1408,34 @@ function TransformBlock({
         steps={[
           {
             title: "Rewrites written in advance",
-            plain: `Before the demo was published, Claude Haiku 5.5 read each of the ${demo.questions.length} fixed questions once and wrote, in one reply, a rewrite, an expansion with synonyms and related terms, a HyDE post, three other phrasings, one to three sub-questions and a broader step-back question, each with an English translation (prompt version ${version}). The page only chooses which of them to search.`,
+            plain: `Before the demo was published, Claude Haiku 5.5 read each of the ${demo.questions.length} fixed questions once and wrote, in one reply, a rewrite, a list of related terms and synonyms, a HyDE post, three other phrasings, one to three sub-questions and a broader step-back question, each with an English translation (prompt version ${version}). The page only chooses which of them to search.`,
           },
           {
             title: "Which queries are searched",
             plain:
-              "Rewrite and HyDE replace the question. Expand and step-back search the question first, then the new text. Multi-query and decompose search only the texts Haiku wrote, without the question (as LangChain’s include_original=False).",
+              // NIT PR 3a commit 3: viết hoa theo nhãn nút (như khối 05); nêu tên lớp LangChain có tham số đó
+              "Rewrite and HyDE replace the question. Expand and Step-back search the question first, then the new text. Multi-query and Decompose search only the texts Haiku wrote, without the question (the default of LangChain’s MultiQueryRetriever, include_original=False).",
           },
           {
             title: "Merging several queries",
-            plain: `With expand, step-back, multi-query or decompose, each query is searched on its own; each retriever then merges its lists with reciprocal rank fusion, the same formula as Hybrid (block ${ragNumber("passages")}), before Hybrid fuses BM25 and dense. These options always merge, even when they give a single query, so their scores stay on one scale.`,
+            // NIT PR 3a commit 3: "one scale" mơ hồ → nói thẳng điểm khối 07 là điểm gộp (nhãn của `scoreName`)
+            plain: `With Expand, Step-back, Multi-query or Decompose, each query is searched on its own; each retriever then merges its lists with reciprocal rank fusion, the same formula as Hybrid (block ${ragNumber("passages")}), before Hybrid fuses BM25 and dense. These options always merge, even when they give a single query, so with BM25 or Dense alone, before reranking, block ${ragNumber("passages")} shows the merged score (labelled “merged over N queries (RRF)”), never a raw BM25 score or cosine.`,
             formula: [
               `merged(d) = Σ_(queries) 1 ÷ (k + r_q(d)), k = ${RRF_K}`,
               "r_q(d): rank of passage d for query q (tied passages get their average rank); a passage a query does not rank adds nothing",
             ],
+          },
+          {
+            // NIT PR 3a commit 3: nguồn cho rewrite, step-back, RAG-Fusion. Researcher kiểm arXiv 2026-12-09: 2305.14283
+            // (EMNLP 2023, rewriter huấn luyện bằng RL), 2310.06117 (ICLR 2024, tìm bằng cả câu gốc + câu step-back),
+            // 2402.03367 (nhiều câu + RRF); MultiQueryRetriever gộp bằng unique_union, không RRF. Expand / Decompose: không
+            // gán nguồn riêng
+            title: "Where the options come from",
+            plain:
+              // copy-reviewer vòng 1 (chặn): bài Ma et al. cũng prompt một LLM đóng băng ("We first prompt an LLM to
+              // generate the query"), rewriter huấn luyện RL là phần thêm. RAG-Fusion: Rackauckas ghi Raudaschl phổ biến
+              // (Towards Data Science, 2023) — researcher kiểm ar5iv 2026-12-09
+              "Rewrite follows Rewrite-Retrieve-Read (Ma et al., 2023) in its prompted form, where an LLM writes the search query; the paper’s main method also trains a small rewriter with reinforcement learning, which this page does not do. HyDE comes from Gao et al. (2022), and Step-back from step-back prompting (Zheng et al., 2023), which also searches with both the question and the broader question. Merging the lists of several written queries by reciprocal rank fusion is what RAG-Fusion does (Raudaschl, 2023; evaluated by Rackauckas, 2024); LangChain’s MultiQueryRetriever instead keeps each passage once, in the order found, without scores.",
           },
         ]}
         limits={[
@@ -2177,7 +2196,8 @@ function AboutBlock({ demo }: { demo: DemoFile }) {
           {
             title: "Computed in advance",
             // code-reviewer + copy-reviewer vòng 3: file không chứa vector, chỉ điểm cosine đã tính sẵn
-            plain: `Computed once in advance and stored in one file: the similarity between every question and every passage, from OpenAI ${embedding} vectors (made through its API; the vectors themselves are not in the file), cross-encoder scores for every question–passage pair (${crossEncoder}, run on a laptop GPU), and Claude Haiku 5.5 outputs (through Anthropic’s API). Your browser downloads that file and runs BM25, fusion and sorting itself.`,
+            // NIT PR 3a commit 3: chưa nhắc câu Haiku viết × đoạn (có khi file không còn chờ phần "transformed")
+            plain: `Computed once in advance and stored in one file: the similarity between every ${pendingOf(demo).transformed ? "question" : "question, and every query Claude Haiku wrote from it,"} and every passage, from OpenAI ${embedding} vectors (made through its API; the vectors themselves are not in the file), cross-encoder scores for every question–passage pair (${crossEncoder}, run on a laptop GPU), and Claude Haiku 5.5 outputs (through Anthropic’s API). Your browser downloads that file and runs BM25, fusion and sorting itself.`,
           },
           {
             title: "Claude Haiku’s roles",
@@ -2274,13 +2294,18 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "rewriting",
           term: "Question rewriting",
-          plain: `Changing the question before it is searched (block ${ragNumber("transform")}): a rewrite meant to be clearer, an expansion with related terms, a HyDE post, other phrasings, sub-questions or a broader question, all written in advance by Claude Haiku. Also called pre-retrieval or query transformation.`,
+          // NIT PR 3a commit 3: "Changing the question" lệch Expand / Step-back (chỉ thêm câu); bản expand là danh sách từ
+          plain: `Searching other texts instead of the question, or as well as it (block ${ragNumber("transform")}): a rewrite meant to be clearer, a list of related terms, a HyDE post, other phrasings, sub-questions or a broader question, all written in advance by Claude Haiku. Also called pre-retrieval or query transformation.`,
         },
         {
           id: "hyde",
           term: "HyDE",
+          // NIT PR 3a commit 3: trích nguồn + nói rào (bài báo không nói "closer to"; researcher kiểm arXiv 2212.10496
+          // 2026-12-09) + nói BM25 cũng tìm bằng bài giả
           plain:
-            "Hypothetical Document Embeddings: instead of the question, a short made-up passage that would answer it is searched, because its words and meaning are closer to real passages than a question is. It may be wrong and is never shown as an answer.",
+            // copy-reviewer vòng 1 (chặn, researcher kiểm §3.2 ar5iv 2026-12-09): bài báo lấy trung bình vector của N bài
+            // giả + vector câu hỏi (phương trình 8) — trang tìm bằng một bài giả, không kèm câu hỏi
+            "Hypothetical Document Embeddings (Gao et al., 2022): a short made-up passage that would answer the question is searched in its place. The idea is that an answer-shaped text tends to land among the real passages that answer, even when some of its details are wrong. The paper averages the vectors of several made-up passages and of the question, for dense search; this page searches one made-up post alone, with BM25 as well, and never shows it as an answer.",
         },
         {
           id: "merge",

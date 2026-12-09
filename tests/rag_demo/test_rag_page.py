@@ -761,7 +761,7 @@ def test_embedding_method_lists_what_was_embedded_for_each_format(tmp_path: Path
     assert v3 == (
         head + " The same was done for each passage that has a context sentence, read with it as "
         "one text, and for each text Claude Haiku wrote from a question (rewrites, expansions, "
-        "other phrasings, sub-questions, broader questions, the HyDE post)." + tail
+        "other phrasings, sub-questions, broader questions, HyDE posts)." + tail
     )
 
 
@@ -842,7 +842,8 @@ def test_transform_answer_counts_the_real_queries(tmp_path: Path) -> None:
         "Q2 is searched as 2 queries: the original question and one that Claude Haiku wrote; "
         "their lists are merged by rank.",
         "Q3 is searched as 3 queries, all written by Claude Haiku; their lists are merged by rank.",
-        "Q4 is searched as 1 query, all written by Claude Haiku; their lists are merged by rank.",
+        "Q4 is searched as 1 query, written by Claude Haiku; its one list still goes through the "
+        "merge by rank.",
     ]
 
 

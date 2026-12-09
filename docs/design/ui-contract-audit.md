@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:589#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:592#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1057,3 +1057,72 @@ bật, đảo) → cả 8 làm test đỏ. Không gọi vòng 4.
 - *Hợp đồng UI (consistency-auditor)*: `docs/design/ui-contract.md` chưa có dòng `UI-0037-…` cho việc tô sáng.
 - *Máy đo của Claude*: `states_extra.mjs` phần đối chiếu từ tô với câu hỏi chưa hề chạy (bộ chọn sai) — phép đối chiếu
   độc lập của ux-reviewer trên trang thật thay cho nó (số của reviewer, Claude chưa đo lại nên không ghi ở đây).
+
+**Commit 4 (chữ khối 06 của PR 3a + ảnh README, 2026-12-09).** Phạm vi Claude hiểu từ thẻ mục (6) "NIT chữ khối 06 của
+PR 3a": các NIT chữ ở mục "NIT commit 3" của PR 3a nằm trong khối 06 hoặc tả khối 06 (bản đồ bước 7, ghi chú Stage 2,
+thuật ngữ rewriting / HyDE). Đã sửa:
+- Bản đồ bước 7 hết tự mâu thuẫn ("Rewrites the question… no rewrite") → "Chooses what is searched…, with 6 options",
+  dấu phẩy Oxford; ghi chú Stage 2 thêm bước biến đổi.
+- Purpose khối 06 "each option" → "the chosen option"; ý "Language" dùng tên nút "the Expand list" + lý do thật
+  ("because its prompt asks for them" — `TRANSFORM_SYSTEM`).
+- Key numbers: ghi chú "One ranked list, used as it is." (sai với Hybrid) → "A single query: no lists of queries to
+  merge."; ô "Written by Claude Haiku" = 0 → "This option searches the question only." + thêm `term`.
+- Nhãn bản tiếng Anh "written by … with the query" → "in the same reply as the query".
+- Method: viết hoa theo nhãn nút (Expand, Step-back, Multi-query, Decompose — như khối 05); nêu `MultiQueryRetriever`;
+  "one scale" → nói thẳng khối 07 hiện điểm gộp "merged over N queries (RRF)" khi BM25 / Dense đứng một mình; mục mới
+  "Where the options come from": Ma et al. 2023 (arXiv 2305.14283), Gao et al. 2022 (2212.10496), Zheng et al. 2023
+  (2310.06117), Rackauckas 2024 (2402.03367) — researcher kiểm từng trang arXiv 2026-12-09; LangChain
+  `MultiQueryRetriever` gộp bằng `unique_union`, không RRF (đọc mã nguồn).
+- Thuật ngữ "Question rewriting" hết "Changing the question" (Expand / Step-back chỉ thêm câu); HyDE trích Gao et al.,
+  nói rào ("tends to land among…" — bài báo không viết "closer to"), nói BM25 cũng tìm bằng bài giả.
+- `transformAnswer` với 1 câu con (số ít, vẫn qua bước gộp) có test; `embeddingMethodText` "HyDE posts"; About
+  "Computed in advance" nhắc câu Haiku viết × đoạn khi file không còn chờ phần "transformed".
+- Ảnh `docs/screenshots/rag-pipeline.png` chụp lại (`npm run screenshots -- rag-pipeline`).
+- Tự kiểm: 7 lựa chọn × Q1 / Q3 ở 1440 + 375 — chữ ANSWER + Key numbers đúng, 0 lỗi console, không cuộn ngang; `ux-shots`
+  PASS 5 trang.
+
+Để lại (ngoài khối 06 hoặc cần Thy chọn): tên chung "query" / "rewritten query" (đổi khắp trang — Thy chọn);
+`chunkingPoint` + mạo từ "the / a whole content unit" (khối 03); Method BM25 "question words" (khối 07); câu "Original
+wording" của khối 05; mọi NIT khối 07 ở vòng 2–3 (nhãn gộp 3 dòng ở 1440, câu trỏ công thức RRF, `rankedNote` "any of
+the queries" khi 1 câu, "which shows the rewritten queries" khi No rewrite); "Three other phrasings" viết cứng (mã);
+mục *Docs (auditor)* của NIT commit 3.
+
+**Commit 4 — review vòng 1 (2026-12-09).** code-reviewer 0 chặn; copy-reviewer 1 chặn + 1 "chặn nếu kiểm lại đúng";
+ux-reviewer `ux-shots` PASS, 2 chặn (một trùng copy, một là neo tham chiếu dời dòng do chính bản sửa). Researcher kiểm
+lại trên ar5iv: (1) Ma et al. 2023 có cấu hình "LLM as a frozen rewriter" ("We first prompt an LLM to generate the
+query") — câu cũ "which trains its rewriter, whereas Claude Haiku is only prompted here" hàm ý sai → "in its prompted
+form…; the paper’s main method also trains a small rewriter with reinforcement learning, which this page does not do";
+(2) HyDE §3.2 lấy trung bình vector của N bài giả + vector câu hỏi (phương trình 8) — thuật ngữ HyDE nay nói bài báo làm
+vậy, trang tìm bằng một bài giả; (3) Rackauckas 2024 ghi RAG-Fusion do Raudaschl phổ biến (Towards Data Science, 2023) →
+"(Raudaschl, 2023; evaluated by Rackauckas, 2024)". Neo `ui-contract.md` chạy `--fix-refs`.
+
+**NIT commit 4 (chưa sửa; Thy xem):**
+- *Một thứ ba tên*: "a list of related terms" (Method, thuật ngữ), "the Expand list" (ý Language), "expansion(s)" (2 dòng
+  Limits khối 06, `embeddingMethodText`) — chốt cùng lúc với tên chung "query" / "rewritten query" (**Thy quyết**: "the
+  list of related terms" hay "the Expand terms"). Đề xuất máy (lỗi đổi tên sót chỗ, lần 2 sau "the HyDE post"):
+  `[[forbid]]` "expansion" trong `ragPage.ts` / `RagPipelineView.tsx` kèm test câu đúng cùng từ khoá.
+- *Bước 7 + ghi chú Stage 2 + purpose khối 06*: "the question as it is, or texts…" / "rewrite it if an option is
+  chosen" / "or rewritten first" bỏ sót Expand / Step-back tìm cả hai, "No rewrite" cũng là lựa chọn, "rerank" là tuỳ
+  chọn; "6 options" cạnh 7 nút; tên lựa chọn viết thường ở bước 7; dấu phẩy Oxford ở bước 7 là chỗ duy nhất trên trang
+  (**Thy quyết**: bỏ cho khớp trang hay thêm khắp trang).
+- *Câu chữ*: "A single query: no lists of queries to merge." ("lists of queries" đọc thành danh sách câu hỏi); Decompose
+  2 câu "all written" → "both"; ý Language "writes" (thì hiện tại cho chữ viết sẵn) + 3 ý một câu; Method "Merging" câu 2
+  dài 4 vế + "N" trong nhãn trích; thuật ngữ "Question rewriting" định nghĩa bằng "Searching" (lệch loại); About "between
+  A, and B, and C"; mục nguồn chưa nói Expand / Decompose không theo nguồn riêng (**Thy quyết**: thêm câu "no single
+  source" hay nhờ researcher tìm query2doc / least-to-most); câu LangChain nên dời sang mục "Which queries are searched";
+  thuật ngữ HyDE lặp 2 dòng Limits khối 06.
+- *Code*: câu Method "with BM25 or Dense alone … merged score" không rẽ nhánh theo `pending.transformed` (file định dạng
+  2: Dense + gộp hiện "in progress"); ghi chú Key numbers "Their ranked lists…" số nhiều khi gộp 1 câu (không xảy ra với
+  dữ liệu); 2 nhánh mới trong TSX (ô = 0, About theo `pending`) chưa có test máy — nên chuyển vào `ragPage.ts`; bước 4
+  "Vector DB" của bản đồ chưa nhắc câu Haiku viết (cùng lỗ hổng đã vá ở About).
+- *Dữ liệu (ngoài commit)*: bản Expand tiếng Việt của Q3 có "sưởi ưởi" — lỗi output Haiku, trang giữ nguyên output máy.
+
+**Commit 4 — review vòng 2 (agent mới, chỉ phần vừa sửa):** code-reviewer + copy-reviewer 0 chặn (đối chiếu câu mới với
+ar5iv + engine: HyDE tìm đúng `[t.hyde]`, một bài giả, không kèm câu hỏi; 18 neo `path:N#Tên` trỏ đúng). NIT vòng 2:
+"in its prompted form" là tiếng nghề + "the paper’s main method" hơi quá (rewriter có warm-up giám sát rồi RL — đề xuất
+"the paper also proposes training a small rewriter (supervised warm-up, then reinforcement learning)"); câu Step-back
+"which also … both" mơ hồ chủ ngữ; thuật ngữ HyDE gọi "made-up passage" rồi "made-up post" (chỗ khác đều "post"),
+"land among" mơ hồ, "with BM25 as well" đọc 2 nghĩa và không rẽ nhánh theo `pending.transformed`; comment nguồn
+2305.14283 phía trên còn ghi như thể chỉ có RL; ý nguồn của mục này (đầu mục Commit 4) chưa có Raudaschl. **Đề xuất
+luật máy (lỗi bắt lần 2: "closer to" của HyDE, "trains its rewriter" của Ma et al.)**: mọi câu trích `et al\., 20\d\d`
+trong `src/dashboard/src/` có comment ngay trên ghi câu nguyên văn của nguồn + ngày kiểm — Thy chọn khi nào làm.

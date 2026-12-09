@@ -102,7 +102,8 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     // RAG PR 3a commit 3: khối riêng 06, chọn được trên trang (thiết lập `transform` làm đổi bảng xếp hạng)
     status: "on-page",
     block: "transform",
-    what: "Rewrites the question before searching, with 7 options: no rewrite, rewrite, expand, HyDE, multi-query, decompose and step-back. Claude Haiku wrote the rewrites in advance; when an option gives several queries, each is searched and the lists are merged by rank.",
+    // NIT PR 3a commit 3: "Rewrites the question … no rewrite" tự mâu thuẫn; dấu phẩy Oxford cho danh sách ≥ 3 vế
+    what: "Chooses what is searched: the question as it is, or texts Claude Haiku wrote from it in advance, with 6 options: rewrite, expand, HyDE, multi-query, decompose, and step-back. When an option gives several queries, each is searched and the lists are merged by rank.",
   },
   {
     number: 8,
@@ -409,7 +410,7 @@ export function rankedNote(ranker: Retriever, searched: Searched = "question"): 
 export function embeddingMethodText(model: string, pending: Pending): string {
   const extra = [
     pending.context ? null : "for each passage that has a context sentence, read with it as one text",
-    pending.transformed ? null : "for each text Claude Haiku wrote from a question (rewrites, expansions, other phrasings, sub-questions, broader questions, the HyDE post)",
+    pending.transformed ? null : "for each text Claude Haiku wrote from a question (rewrites, expansions, other phrasings, sub-questions, broader questions, HyDE posts)",
   ].filter((part): part is string => part !== null);
   const same = extra.length === 0 ? "" : ` The same was done ${extra.join(", and ")}.`;
   return `Every passage of every chunking method, and every question, was sent once to OpenAI ${model} through its API before the demo was published.${same} The vectors themselves are not in the demo file; only the cosines computed from them are.`;
@@ -536,6 +537,8 @@ export function transformAnswer(question: number, transform: Transform, queries:
   if (transform === "none") return `Q${question} is searched as it is: one query, the original question.`;
   if (!transformMerges(transform)) return `Q${question} is replaced by one query that Claude Haiku wrote.`;
   const lead = `Q${question} is searched as ${queries} ${queries === 1 ? "query" : "queries"}`;
+  // NIT PR 3a commit 3: 1 câu con (decompose) từng ra "all written … their lists" — số ít, vẫn qua bước gộp (Luật chung 4)
+  if (queries === 1) return `${lead}, written by Claude Haiku; its one list still goes through the merge by rank.`;
   return written === queries
     ? `${lead}, all written by Claude Haiku; their lists are merged by rank.`
     : `${lead}: the original question and ${written === 1 ? "one" : written} that Claude Haiku wrote; their lists are merged by rank.`;
