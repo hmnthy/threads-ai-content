@@ -4,6 +4,7 @@
 import { PENDING_CONTEXT, PENDING_TRANSFORMED } from "./ragDemo/demoFile.ts";
 import type { DemoFile, Question, Way } from "./ragDemo/demoFile.ts";
 import type { Outcome } from "./ragDemo/answer.ts";
+import { BM25_SLIDERS } from "./ragDemo/bm25.ts";
 import { cosineOf } from "./ragDemo/filters.ts";
 import type { Rerank } from "./ragDemo/rerank.ts";
 import type { Retriever, RetrievalStatus, Transform } from "./ragDemo/retrieve.ts";
@@ -101,7 +102,8 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     // RAG PR 3a commit 3: khối riêng 06, chọn được trên trang (thiết lập `transform` làm đổi bảng xếp hạng)
     status: "on-page",
     block: "transform",
-    what: "Rewrites the question before searching, with 7 options: no rewrite, rewrite, expand, HyDE, multi-query, decompose and step-back. Claude Haiku wrote the rewrites in advance; when an option gives several queries, each is searched and the lists are merged by rank.",
+    // NIT PR 3a commit 3: "Rewrites the question … no rewrite" tự mâu thuẫn; dấu phẩy Oxford cho danh sách ≥ 3 vế
+    what: "Chooses what is searched: the question as it is, or texts Claude Haiku wrote from it in advance, with 6 options: rewrite, expand, HyDE, multi-query, decompose, and step-back. When an option gives several queries, each is searched and the lists are merged by rank.",
   },
   {
     number: 8,
@@ -110,7 +112,8 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     optional: false,
     status: "on-page",
     block: "passages",
-    what: "Finds candidate passages with BM25, dense similarity or both fused with RRF. Two other fusion methods (weighted, DBSF) come in a later version.",
+    // RAG PR 3b commit 3: từ khớp của BM25 được tô trong danh sách kết quả (ADR-0037 D4)
+    what: "Finds candidate passages with BM25, dense similarity or both fused with RRF, and marks the words BM25 matched in each ranked passage. Two other fusion methods (weighted, DBSF) come in a later version.",
   },
   {
     number: 9,
@@ -374,8 +377,28 @@ export function chunkingAnswer(way: Way, units: number, passages: number, median
 // Ghi chú của Key number "Passages ranked" theo bộ tìm THẬT SỰ xếp danh sách (`rankedBy`): khi Hybrid rơi về BM25,
 // câu "dense similarity ranks every passage" đứng cạnh số của BM25 là sai (3 reviewer PR 2b)
 // RAG PR 3a (lỗi chặn vòng 1): với một cách biến đổi, BM25 tìm bằng các câu con, không bằng câu hỏi gốc
-export function rankedNote(ranker: Retriever, transformed: boolean = false): string {
-  const what = transformed ? `any of the queries searched (block ${ragNumber("transform")})` : "the question";
+// RAG PR 3b: thêm trục câu tự gõ. Mọi câu nói BM25 khớp từ với CÁI GÌ lấy chữ từ `searchedText` — thêm một trục mà sót
+// một câu viết cứng là lỗi reviewer đã bắt 2 lần ở PR 3a (luật máy `ADR0037-searched-text` trong invariants.toml)
+export type Searched = "question" | "queries" | "typed";
+
+export function searchedOf(typed: boolean, transform: Transform): Searched {
+  if (typed) return "typed";
+  return transform === "none" ? "question" : "queries";
+}
+
+export function searchedText(searched: Searched): string {
+  if (searched === "typed") return "your question";
+  if (searched === "queries") return `any of the queries searched (block ${ragNumber("transform")})`;
+  return "the question";
+}
+
+// Câu dưới khối kết quả khi BM25 không trả đoạn nào
+export function emptyListSentence(searched: Searched): string {
+  return `No passage shares a word with ${searchedText(searched)}, so BM25 returns nothing.`;
+}
+
+export function rankedNote(ranker: Retriever, searched: Searched = "question"): string {
+  const what = searchedText(searched);
   if (ranker === "bm25") return `BM25 leaves out passages that share no word with ${what}.`;
   if (ranker === "dense") return "Dense similarity ranks every passage.";
   return `Hybrid ranks every passage: the dense list holds them all, and BM25 adds to those that share a word with ${what}.`;
@@ -387,7 +410,7 @@ export function rankedNote(ranker: Retriever, transformed: boolean = false): str
 export function embeddingMethodText(model: string, pending: Pending): string {
   const extra = [
     pending.context ? null : "for each passage that has a context sentence, read with it as one text",
-    pending.transformed ? null : "for each text Claude Haiku wrote from a question (rewrites, expansions, other phrasings, sub-questions, broader questions, the HyDE post)",
+    pending.transformed ? null : "for each text Claude Haiku wrote from a question (rewrites, expansions, other phrasings, sub-questions, broader questions, HyDE posts)",
   ].filter((part): part is string => part !== null);
   const same = extra.length === 0 ? "" : ` The same was done ${extra.join(", and ")}.`;
   return `Every passage of every chunking method, and every question, was sent once to OpenAI ${model} through its API before the demo was published.${same} The vectors themselves are not in the demo file; only the cosines computed from them are.`;
@@ -514,6 +537,8 @@ export function transformAnswer(question: number, transform: Transform, queries:
   if (transform === "none") return `Q${question} is searched as it is: one query, the original question.`;
   if (!transformMerges(transform)) return `Q${question} is replaced by one query that Claude Haiku wrote.`;
   const lead = `Q${question} is searched as ${queries} ${queries === 1 ? "query" : "queries"}`;
+  // NIT PR 3a commit 3: 1 câu con (decompose) từng ra "all written … their lists" — số ít, vẫn qua bước gộp (Luật chung 4)
+  if (queries === 1) return `${lead}, written by Claude Haiku; its one list still goes through the merge by rank.`;
   return written === queries
     ? `${lead}, all written by Claude Haiku; their lists are merged by rank.`
     : `${lead}: the original question and ${written === 1 ? "one" : written} that Claude Haiku wrote; their lists are merged by rank.`;
@@ -524,6 +549,55 @@ export const RETRIEVERS_SHOWN: Record<Retriever, string> = {
   dense: "Dense (meaning)",
   hybrid: "Hybrid (both, fused)",
 };
+
+// Thanh kéo k1 / b của BM25 (RAG PR 3b, ADR-0038 D2, hợp đồng `UI-0038-bm25-controls`: mỗi thanh có nghĩa bằng lời
+// thường + mặc định + nguồn, một câu nói tác động). Số hiện = vị trí nguyên / 100: phép chia làm tròn đúng nên chuỗi
+// ngắn nhất của JS ra đúng số thập phân ("1.2", "0.75", "0.05"), không cần toFixed
+export function sliderNumber(hundredths: number): string {
+  return String(hundredths / 100);
+}
+
+// Bộ tìm có BM25 tham gia → mới hiện 2 thanh kéo (Dense không dùng k1 / b)
+export function usesBm25(retriever: Retriever): boolean {
+  return retriever !== "dense";
+}
+
+// Nhãn cùng chiều với thanh kéo (review vòng 1: "how fast … stop" đọc ngược — k1 lớn = lặp lại cộng điểm LÂU hơn;
+// b không chỉ phạt đoạn dài mà còn nâng đoạn ngắn hơn trung bình)
+export const BM25_SLIDER_LABELS = {
+  k1: "k1: how long repeats of a word keep adding score",
+  b: "b: how much passage length counts",
+} as const;
+
+// Ý nghĩa 2 tham số cho Method (một mục riêng, không dồn vào đoạn BM25 — luật ≤ 3 câu mỗi đoạn)
+export const BM25_PARAMS_METHOD =
+  "k1 sets how long extra repeats of a word keep adding score: the higher it is, the longer they count; at 0 a word counts once however often it appears, and b then has no effect. b sets how much passage length counts: passages longer than average lose score and shorter ones gain; at 0 length is ignored, at 1 the adjustment follows the passage’s length relative to the average in full.";
+
+// Dòng chú thích công thức BM25: giá trị đang dùng; câu "as set with the sliders above" chỉ đúng khi thanh kéo đang hiện
+// (review vòng 1: chọn Dense thì thanh kéo ẩn nhưng Method vẫn ghi "as set above")
+export function bm25ParamsLine(k1: number, b: number, retriever: Retriever): string {
+  const where = usesBm25(retriever)
+    ? "as set with the sliders above"
+    : "kept from the sliders, which appear with BM25 or Hybrid";
+  const defaults = `${sliderNumber(BM25_SLIDERS.k1.start)} and ${sliderNumber(BM25_SLIDERS.b.start)}`;
+  return `k_1 = ${sliderNumber(k1)}, b = ${sliderNumber(b)} (${where}; Lucene’s defaults are ${defaults}; Lucene’s form, without the (k_1 + 1) factor, which does not change the order)`;
+}
+
+// Số đo 2026-12-01 (script `data/rag_demo/measure/k1b_grid.mjs`, file demo định dạng 3 sha256 2b7c46f4e064): mọi vị trí
+// của 2 thanh kéo (61 × 21) × 10 câu hỏi, BM25 thuần, không biến đổi câu hỏi, câu ngữ cảnh tắt, so với 1,2 / 0,75, từng
+// cách chia. Hạng đáp án đúng (giữa khoảng hạng) đổi ở 4,0 % (recursive 500) tới 12,5 % (semantic) số ô có đáp án
+// (11.529 ô mỗi cách, câu 10 không có đáp án), xa nhất 12 bậc (Q7, semantic, k1 1,9 / b 1: hạng 16 → 4); thứ tự top 5
+// đổi ở 40,7 % (fixed 500) tới 81,5 % (semantic) số ô (12.810). Khác số ADR-0038 (đo trên đoạn đại diện trước khi có
+// cách chia thật — ADR đã ghi rủi ro này): đổi k1 1,2 → 1,5 giữ thứ tự top 5 ở 3–8 / 10 câu tuỳ cách chia, không phải 8–9.
+export const BM25_SLIDER_NOTE =
+  "Defaults: k1 = 1.2 and b = 0.75, the defaults of the Lucene search library. Moving them often reorders the top 5 but seldom moves the correct answer; the limits below give the measured shares.";
+
+// Review vòng 1 (lỗi chặn): mẫu số của hạng đáp án là 9 câu có đáp án (câu 10 không có), không phải 10 câu; tách điều
+// kiện đo và kết quả thành 2 dòng Limits (một câu một ý)
+export const BM25_SLIDER_LIMITS = [
+  "The k1 and b sliders were measured on Dec 1, 2026 against the defaults, over all 1,281 slider positions (61 × 21; the ranges and the 0.05 step are a design choice), with BM25 alone, no rewrite and the context sentence off.",
+  "For the 9 questions that have a correct answer, its rank changed in 4% to 13% of the 11,529 question–position cases, depending on the chunking method, by at most 12 ranks; for all 10 questions, the order of the first 5 passages changed in 41% to 82% of cases.",
+] as const;
 
 export const RERANKS_SHOWN: Record<Rerank, string> = {
   none: "No reranking",
@@ -570,14 +644,14 @@ export const FILTER_SHOWN: Record<FilterStep, string> = {
 };
 
 // Câu cho một kết quả hạng (UI-0038-gold-definition): hạng tính trước khi cắt top-K
-export function outcomeText(outcome: Outcome, k: number): string {
+export function outcomeText(outcome: Outcome, k: number, searched: Searched = "question"): string {
   switch (outcome.kind) {
     case "rank": {
       const rank = `rank ${rankText(outcome.from, outcome.to)}${outcome.from < outcome.to ? " (tied)" : ""}`;
       return outcome.from <= k ? `${rank}, inside the top ${k}` : `${rank} (outside top ${k})`;
     }
     case "not-found":
-      return "not found: BM25 gives it a score of 0, because it shares no word with the question";
+      return `not found: BM25 gives it a score of 0, because it shares no word with ${searchedText(searched)}`;
     case "filtered":
       return `filtered out at: ${FILTER_SHOWN[outcome.step]}`;
     case "in-progress":
@@ -600,6 +674,75 @@ export function showEmoji(text: string): string {
     .replaceAll(THREADS_EMOJI, "[emoji]")
     .replace(FLAG, (flag) => (FRENCH_FLAGS.has(flag) ? "[French flag]" : "[flag]"));
 }
+
+// ---- Tô sáng từ khớp của BM25 (RAG PR 3b commit 3; ADR-0037 D4) ----
+// Thy chọn 2026-12-01: chỉ tô từ khớp (không bảng điểm góp từng từ), tô cả trong câu ngữ cảnh, Dense không tô + một câu
+// lý do, câu tự gõ cũng tô. Vị trí từ khớp do engine tính trên chữ GỐC (`matchSpans`); trang hiện chữ qua `showEmoji`
+// nên cắt chữ gốc theo vị trí rồi mới đổi từng mảnh — nối các mảnh phải ra đúng `showEmoji(cả chuỗi)` (test).
+export type TextPart = { text: string; match: boolean };
+
+export function markedParts(text: string, spans: readonly { start: number; end: number }[]): TextPart[] {
+  const parts: TextPart[] = [];
+  // `▓` cuối mảnh mà ký tự kế tiếp (đầu mảnh sau) dính liền → thêm dấu cách như `showEmoji` làm trên cả chuỗi
+  const shown = (piece: string, next: string) => {
+    const glued = piece.endsWith(THREADS_EMOJI) && next !== "" && !/[\s▓]/.test(next[0]);
+    return glued ? `${showEmoji(piece)} ` : showEmoji(piece);
+  };
+  let at = 0;
+  for (const span of spans) {
+    if (span.start > at) parts.push({ text: shown(text.slice(at, span.start), text.slice(span.start)), match: false });
+    parts.push({ text: shown(text.slice(span.start, span.end), text.slice(span.end)), match: true });
+    at = span.end;
+  }
+  if (at < text.length) parts.push({ text: shown(text.slice(at), ""), match: false });
+  return parts;
+}
+
+// Chú giải cạnh danh sách kết quả. `ranker` = bộ tìm THẬT SỰ xếp danh sách (`rankedBy`): khi Hybrid rơi về BM25 thì
+// không đoạn nào "chỉ do dense tìm thấy". Câu nói từ khớp với CÁI GÌ lấy từ `searchedText` (luật `ADR0037-searched-text`).
+// `folded` = có câu BM25 tìm ở chế độ bỏ dấu (ADR-0038 D3; Q1 — câu mở trang — là câu không dấu): không nói thì người
+// xem thấy "lắm" được tô cho "lam" sẽ tưởng lỗi. `unmarkedRow` = có dòng đang hiện không mang từ tô nào (chỉ xảy ra khi
+// Hybrid trộn 2 danh sách: BM25 không bao giờ xếp đoạn điểm 0) — câu giải thích chỉ hiện khi có dòng như vậy.
+// `context` = công tắc câu ngữ cảnh đang có hiệu lực (`contextEffective`): từ trong câu ngữ cảnh gốc cũng được tô, nên
+// chú giải phải gọi tên cả chỗ đó (2 reviewer bắt 2026-12-08: có dòng chỉ mang từ tô trong câu ngữ cảnh).
+export const MATCH_NAME = "Matched word";
+export function matchLegend(
+  ranker: Retriever,
+  searched: Searched,
+  folded: boolean,
+  unmarkedRow: boolean,
+  context: boolean,
+): string {
+  if (ranker === "dense") {
+    return "not marked with Dense: it compares whole texts by meaning, as vectors, so no single word explains a score.";
+  }
+  const what = searchedText(searched);
+  const diacritics = !folded
+    ? ""
+    : searched === "queries"
+      ? "; a query without diacritics is compared with diacritics removed"
+      : `, compared with diacritics removed because ${what} has none`;
+  const where = context ? "a word of the passage, or of its context sentence, that" : "a word of the passage that";
+  const base = `${where} BM25 matched with a word of ${what}${diacritics}. Only original-language text is marked, because BM25 does not read the English translations.`;
+  // Khi chú giải đã tách "đoạn" và "câu ngữ cảnh", câu về dense phải nói cả 2 chỗ: dòng chỉ có từ tô trong câu ngữ
+  // cảnh là dòng BM25 CÓ tìm thấy (`unmarkedRow` đã tính cả câu ngữ cảnh) — copy-reviewer vòng 2 bắt 2026-12-08.
+  const nowhere = context ? "no marked word, in its own text or in its context sentence," : "no marked word";
+  return ranker === "hybrid" && unmarkedRow
+    ? `${base} A passage with ${nowhere} was found by dense similarity alone.`
+    : base;
+}
+
+// Câu thêm vào Method "BM25" của khối kết quả, dòng Limits, và mục thuật ngữ. Limits: trang chỉ tô từ khớp, không hiện
+// điểm góp của từng từ (Thy chọn 2026-12-01) → phải nói từ được tô chưa chắc là từ quan trọng (không có danh sách
+// stopword — ADR-0038 D3). Đo 2026-12-08 (`data/rag_demo/measure/highlight_unmarked.mjs`, file định dạng 3 sha256
+// 2b7c46f4e064): Hybrid, KHÔNG rerank, mọi cách chia × công tắc câu ngữ cảnh × 10 câu × 7 cách biến đổi = 910 cấu hình,
+// 9.112 dòng hiện ra, chỉ 1 dòng không có từ tô nào — gần như đoạn nào cũng chung ít nhất một từ thông dụng với câu hỏi.
+// Có rerank thì nhiều hơn (cross-encoder 97 / 9.100 dòng, Claude Haiku 72 / 9.107): rerank kéo đoạn chỉ dense tìm thấy lên.
+export const MATCH_METHOD = "With BM25 or Hybrid, the passage words that matched are marked in the list above.";
+export const MATCH_LIMIT =
+  "A marked word is not necessarily an important one: there is no list of stop words, so common words such as “là” (is) or “có” (have) are marked too, and BM25 gives them little weight. The page marks matches; it does not show how much each word adds to the score.";
+export const MATCH_TERM =
+  "A word in a passage’s original text, or in its context sentence when that switch is on, that BM25 matched with a word of the query. Matching follows BM25’s word rules: lower case, Vietnamese syllables, and diacritics removed when the query has none. Words are marked only when BM25 takes part (BM25 or Hybrid), and never in the English translations, which BM25 does not read.";
 
 // Bản TypeScript của `non_gold_kept` (`src/rag_demo/demo_file.py:483#non_gold_kept`): cặp (câu hỏi, đoạn) Haiku
 // giữ (điểm ≥ mức giữ) mà đoạn không trúng đáp án ở cách chia nào, cộng qua các câu hỏi (ADR-0040: trang công bố
@@ -692,7 +835,12 @@ export function examplesPointer(shown: number): string {
 
 // Câu trả lời của khối "Where the answer lands" — một câu đúng ngữ pháp cho từng loại kết quả (reviewer 2026-11-12:
 // nhánh `not-found` từng ra "The correct answer is at not found: …")
-export function answerSentence(question: Question, gold: { main: Outcome } | null, k: number): string {
+export function answerSentence(
+  question: Question,
+  gold: { main: Outcome } | null,
+  k: number,
+  searched: Searched = "question",
+): string {
   if (gold === null) {
     return `No content unit answers Q${question.number}, so there is no correct passage to rank. The list shows what retrieval returns anyway: the top passage is only the closest match.`;
   }
@@ -700,9 +848,9 @@ export function answerSentence(question: Question, gold: { main: Outcome } | nul
   const outcome = gold.main;
   switch (outcome.kind) {
     case "rank":
-      return `${lead} is at ${outcomeText(outcome, k)}.`;
+      return `${lead} is at ${outcomeText(outcome, k, searched)}.`;
     case "not-found":
-      return `${lead} is not found: BM25 gives it a score of 0, because it shares no word with the question.`;
+      return `${lead} is not found: BM25 gives it a score of 0, because it shares no word with ${searchedText(searched)}.`;
     case "filtered":
       return `${lead} was removed by the ${FILTER_SHOWN[outcome.step]}.`;
     case "in-progress":
@@ -730,3 +878,79 @@ export function goldUnitsSentence(question: Question): string {
     ? `Either of ${question.gold_unit_ids.length} content units answers it.`
     : "One content unit answers it.";
 }
+
+// ---- Câu hỏi tự gõ (RAG PR 3b commit 2; ADR-0037 D11, ADR-0041 Luật chung 9, hợp đồng UI-0037-free-query-bm25-only) ----
+// Chỉ BM25 trong trình duyệt; các bước cần điểm tính sẵn (dense, biến đổi câu hỏi, rerank) VẪN HIỆN nhưng tắt, kèm một
+// câu vì sao (Thy chọn 2026-12-01, đúng hợp đồng). Không đáp án chốt trước → không phán quyết (ADR-0041 "Hạng của đáp
+// án" mục 1). Chữ không rời trình duyệt: không request mạng, không ghi vào URL.
+
+// Giới hạn độ dài câu tự gõ — lựa chọn thiết kế (đo 2026-12-01: câu dài nhất trong 10 câu cố định là Q3, 86 ký tự)
+export const TYPED_MAX = 200;
+
+export const TYPED_LABEL = `Or type your own question (up to ${TYPED_MAX} characters, a design choice)`;
+// Không mời gõ tiếng Anh (copy + ux-reviewer vòng 1): BM25 chỉ đọc chữ gốc của đoạn (`chunkTexts` — chữ gốc + câu ngữ
+// cảnh gốc, không bản dịch). Đo 2026-12-01: "landlord deposit" ra 0 đoạn; câu tiếng Anh có từ ngắn thì khớp nhầm âm
+// tiết Việt sau khi bỏ dấu ("can I get a visa" 23 đoạn qua can / i / a). Ngắn để không bị cắt ở 375px
+export const TYPED_PLACEHOLDER = "In Vietnamese or French";
+
+// Bước bị tắt với câu tự gõ → một câu vì sao, ngay dưới nhóm nút của bước đó. `fixed` = số câu hỏi cố định của file
+export function typedOffReason(step: "retrieval" | "transform" | "rerank", fixed: number): string {
+  if (step === "retrieval") {
+    return `A typed question runs BM25 only: dense similarity needs a vector of the question, computed in advance for the ${fixed} fixed questions only.`;
+  }
+  if (step === "transform") {
+    return `A typed question is searched as it is: Claude Haiku wrote the rewrites in advance for the ${fixed} fixed questions only.`;
+  }
+  return `A typed question is not reranked: the cross-encoder and Claude Haiku scored passages in advance for the ${fixed} fixed questions only.`;
+}
+
+// Câu trả lời khối 05 khi đang ở câu tự gõ (`text` đã trim)
+export function typedQuestionAnswer(text: string): string {
+  return text === ""
+    ? "Type a question in the box above, or pick one of the fixed questions."
+    : "Your question has no correct answer fixed in advance, so it shows how BM25 matches words, not whether retrieval gets it right.";
+}
+
+// Câu trả lời khối 06 khi đang ở câu tự gõ
+export function typedTransformAnswer(text: string): string {
+  return text === ""
+    ? `Type a question in block ${ragNumber("question")}; it will be searched as it is.`
+    : "Your question is searched as it is: one query, your own text.";
+}
+
+// Câu trả lời khối 07 khi đang ở câu tự gõ: số đoạn BM25 xếp hạng, không phán quyết
+export function typedPassagesAnswer(text: string, ranked: number): string {
+  if (text === "") return `Type a question in block ${ragNumber("question")} to see what BM25 returns.`;
+  const verdict = "A typed question has no correct answer fixed in advance, so the page gives no verdict.";
+  if (ranked === 0) return `${emptyListSentence("typed")} ${verdict}`;
+  const passages = ranked === 1 ? "the 1 passage that shares" : `the ${ranked.toLocaleString("en-US")} passages that share`;
+  return `BM25 ranks ${passages} a word with your question. ${verdict}`;
+}
+
+// Ghi chú của Key number "Passages shown" (trước viết tại chỗ trong RagPipelineView): nhóm hoà vắt mốc K hiện cả nhóm
+// (> K), danh sách ngắn hơn K (< K). Thy cho sửa ngay 2026-12-01: câu tự gõ hay ra 0 / 1 đoạn → "Only 1 passages were
+// ranked" sai ngữ pháp, "Only 0 passages…" vô nghĩa
+export function shownNote(shown: number, k: number): string {
+  if (shown > k) return `The first ${k} (a design choice), plus ${shown - k} tied with the ${k}th.`;
+  if (shown === 0) return "No passage was ranked, so none is shown.";
+  if (shown < k) {
+    return `Only ${shown} ${shown === 1 ? "passage was" : "passages were"} ranked, fewer than the ${k} the page shows (a design choice).`;
+  }
+  return `The first ${k} of the ranked list (a design choice).`;
+}
+
+// Method + Limits của khối 05 cho câu tự gõ. Luật dấu: ADR-0038 D3 (câu có ít nhất một chữ có dấu, kể cả é, ç của tiếng
+// Pháp → so khớp chỉ mục có dấu; không dấu → chỉ mục bỏ dấu)
+export const TYPED_METHOD =
+  "Runs BM25 alone, in your browser, with the chunking method, context sentence and k1 / b chosen on this page. A question with any diacritic is matched against passages as written; one without diacritics is matched against passages with diacritics removed.";
+
+export const TYPED_LIMITS = [
+  "Your typed text stays in your browser: nothing is sent to a server, and it is not added to the page address.",
+  // Chỉ nói BM25 ĐỌC GÌ, không tóm tắt nó KHỚP GÌ (Thy chọn B 2026-12-01, sau trần 3 vòng review): câu "an English
+  // question matches only English words…" sai 2 lần — vòng 2: `chunkTexts` nối câu ngữ cảnh (Haiku viết, đo 2026-12-01
+  // không phân biệt hoa thường: 14 / 409 câu ngữ cảnh có từ chức năng tiếng Anh mà chữ đoạn không có); vòng 3: câu không
+  // dấu so với chỉ mục bỏ dấu (ADR-0038 D3), "can I get a visa" ra 23 đoạn ở recursive 500 qua can / i / a ↔ cần / à.
+  // Luật dấu đã có ở `TYPED_METHOD`. Bản dịch hiện ở khối 07, không phải "above" trong khối 05
+  `BM25 searches the original text of each passage, plus its context sentence when that switch is on; it never searches the English translations shown in block ${ragNumber("passages")}.`,
+  "Words are matched as Vietnamese syllables, without a list of stop words, so very common words such as “là” or “có” also count.",
+] as const;

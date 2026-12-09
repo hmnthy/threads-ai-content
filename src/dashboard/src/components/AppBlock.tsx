@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import { partOfWhole } from "@/lib/landing";
 import { DEFINITION_TONE, TYPE } from "@/lib/typeScale";
@@ -153,7 +153,10 @@ export function ControlLabel({ children }: { children: ReactNode }) {
 }
 
 // Nhóm nút bật/tắt — MỘT kiểu cho mọi trang (ux-reviewer 2026-10-31: 3 kiểu toggle trên 3 trang, C2/C3): chọn = viền +
-// nền amber nhạt, chưa chọn = viền mảnh + nền trắng (vẫn trông bấm được), 13px w600, vùng chạm 44px, `aria-pressed`
+// nền amber nhạt, chưa chọn = viền mảnh + nền trắng (vẫn trông bấm được), 13px w600, vùng chạm 44px, `aria-pressed`.
+// `disabled` (RAG PR 3b, hợp đồng UI-0037-free-query-bm25-only: lựa chọn không chạy được VẪN HIỆN, kèm một câu vì sao —
+// câu do trang đặt ngay dưới nhóm): viền đứt đậm + nền xám + chữ nhạt, không hover, `disabled` gốc của nút (bỏ khỏi thứ tự
+// Tab, trình đọc màn hình báo "dimmed / unavailable"). Trang không truyền `disabled` → không đổi gì.
 export function ToggleGroup<K extends string>({
   label,
   options,
@@ -162,7 +165,7 @@ export function ToggleGroup<K extends string>({
   mono = false,
 }: {
   label: string; // tên nhóm cho trình đọc màn hình
-  options: readonly { key: K; label: string }[];
+  options: readonly { key: K; label: string; disabled?: boolean }[];
   value: K | null;
   onChange: (key: K) => void;
   mono?: boolean; // nhãn là số/mã (VD "30d") → mono 12.5px
@@ -171,18 +174,24 @@ export function ToggleGroup<K extends string>({
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
       {options.map((option) => {
         const on = option.key === value;
+        const off = option.disabled === true;
         return (
           <button
             key={option.key}
             type="button"
             aria-pressed={on}
+            disabled={off}
             onClick={() => onChange(option.key)}
-            className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-full border px-4 font-semibold transition-colors ${
+            className={`inline-flex min-h-[44px] items-center rounded-full border px-4 font-semibold transition-colors ${
               mono ? "font-mono text-[12.5px]" : "text-[13px]"
             } ${
-              on
-                ? "border-amber-600 bg-amber-soft text-amber-700"
-                : "border-border-hairline bg-bg-card text-text-secondary hover:bg-bg-surface hover:text-text-primary"
+              // ux-reviewer vòng 1 (C3): nền sunken #fafafb gần như trắng, viền hairline chỉ đổi sang đứt → khó phân biệt
+              // với nút bấm được; nay nền surface #f1f3f6 + viền đứt màu chữ muted 40 %
+              off
+                ? "cursor-not-allowed border-dashed border-text-muted/40 bg-bg-surface text-text-muted"
+                : on
+                  ? "cursor-pointer border-amber-600 bg-amber-soft text-amber-700"
+                  : "cursor-pointer border-border-hairline bg-bg-card text-text-secondary hover:bg-bg-surface hover:text-text-primary"
             }`}
           >
             {option.label}
@@ -190,6 +199,84 @@ export function ToggleGroup<K extends string>({
         );
       })}
     </div>
+  );
+}
+
+// Thanh kéo một giá trị — MỘT kiểu cho mọi trang (design-system §6; RAG PR 3b: k1 / b của BM25). `<input type="range">`
+// gốc của trình duyệt: bàn phím (mũi tên, Home / End), trình đọc màn hình và cảm ứng có sẵn, không tự viết như tay cầm
+// 2 đầu của `TimelineBrush`. Vùng chạm là khung của chính input (C4: cao 44px). Giá trị nguyên (VD phần trăm của
+// ADR-0041 Luật chung 5); trang tự đổi sang số hiện qua `valueText` (chữ mono cạnh nhãn + `aria-valuetext`).
+// Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function RangeSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  valueText,
+  onChange,
+}: {
+  label: string; // nhãn hiện, cũng là tên cho trình đọc màn hình
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  valueText: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className={TYPE.note}>{label}</span>
+        {/* giá trị nằm trong <label> → không ẩn thì thành một phần tên, trình đọc màn hình đọc 2 lần (aria-valuetext) */}
+        <span aria-hidden="true" className={`${TYPE.mono} shrink-0 whitespace-nowrap font-semibold text-text-primary`}>
+          {valueText}
+        </span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuetext={valueText}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="h-11 w-full cursor-pointer accent-amber-600"
+      />
+    </label>
+  );
+}
+
+// Ô nhập một dòng chữ — MỘT kiểu cho mọi trang (design-system §6; RAG PR 3b: câu hỏi tự gõ). Nhãn hiện ở trên (vai
+// label như `ControlLabel`), ô cao 44px (C4), chữ body 15px, viền mảnh, focus viền amber. `maxLength` = giới hạn do trang
+// chọn (ghi nhãn "design choice" ở chữ của trang). Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  maxLength,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  maxLength?: number;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-2">
+      <span className={TYPE.label}>{label}</span>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => onChange(event.target.value)}
+        className={`min-h-[44px] w-full rounded-xl border border-border-hairline bg-bg-card px-4 ${TYPE.body} text-text-primary placeholder:text-text-muted focus:border-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/30`}
+      />
+    </label>
   );
 }
 
@@ -209,16 +296,39 @@ export function topicOfUnit(topicOf: Record<string, string | null> | null, id: s
   return id in topicOf ? topicOf[id] : undefined;
 }
 
+// Chữ có từ được tô — MỘT kiểu cho mọi trang (design-system §6; RAG PR 3b: từ BM25 khớp trong đoạn nguồn, ADR-0037 D4).
+// Thẻ `<mark>` thật (trình đọc màn hình biết đây là chỗ đánh dấu); hai tín hiệu cùng lúc — nền amber nhạt + chữ đậm —
+// để màu không là tín hiệu duy nhất (A2); chữ giữ màu text-primary (không tô màu chữ để nhấn, T7). Trang tự cắt chữ
+// thành mảnh (`parts`); component không tìm từ. Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function MatchText({ parts }: { parts: readonly { text: string; match: boolean }[] }) {
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.match ? (
+          <mark key={i} className="rounded-[3px] bg-amber-soft px-0.5 font-semibold text-text-primary">
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={i}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+// `parts` (tuỳ chọn): cùng chữ với `text` nhưng đã cắt mảnh có từ được tô (`MatchText`); không truyền → chữ thường.
 export function UnitText({
   text,
   topic,
   topicCount = null,
   size = "body",
+  parts,
 }: {
   text: string | null;
   topic: UnitTopic;
   topicCount?: number | null;
   size?: "body" | "cell";
+  parts?: readonly { text: string; match: boolean }[];
 }) {
   const hasText = text !== null && text.trim() !== "";
   const context = !hasText
@@ -236,7 +346,7 @@ export function UnitText({
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className={TYPE.label}>{context}</span>
       <span className={size === "body" ? `${TYPE.body} text-text-primary` : `${TYPE.cell} text-text-primary`}>
-        {hasText ? text : "(no text)"}
+        {hasText ? parts ? <MatchText parts={parts} /> : text : "(no text)"}
       </span>
     </span>
   );

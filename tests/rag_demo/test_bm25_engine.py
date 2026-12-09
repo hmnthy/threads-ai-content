@@ -35,6 +35,7 @@ const out = cases.map((c) => {
       b: engine.BM25_B,
       decimals: rank.SCORE_DECIMALS,
       defaults: engine.DEFAULT_BM25,
+      sliders: engine.BM25_SLIDERS,
     };
   }
   const index = engine.buildChunkIndex(c.docs);
@@ -160,6 +161,12 @@ def test_constants_are_the_adr_values(tmp_path: Path) -> None:
         "decimals": 6,
         # Vị trí thanh kéo mặc định ra đúng hằng ADR; 1 − b tính sẵn (ADR-0041 Luật chung 5)
         "defaults": {"k1": 1.2, "b": 0.75, "oneMinusB": 0.25},
+        # 2 thanh kéo của trang (RAG PR 3b): khoảng + bước của ADR-0041 Luật chung 5
+        # (k1 0–3, b 0–1, bước 0,05) tính bằng vị trí nguyên; vị trí đầu = 1,2 / 0,75
+        "sliders": {
+            "k1": {"min": 0, "max": 300, "step": 5, "start": 120},
+            "b": {"min": 0, "max": 100, "step": 5, "start": 75},
+        },
     }
 
 

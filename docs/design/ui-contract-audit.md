@@ -584,7 +584,7 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
 | `UI-0041-metadata-filter` | chưa có | PR 3 |
 | trộn weighted / DBSF (`UI-0041-step-order`) | chỉ RRF | PR 4 |
 | `UI-0040-honest-data-notes` | số cặp ngoài đáp án + mẫu số, ghi chú bản dịch | **xong ở PR 2a**: 2 ví dụ thật (câu 2 · đoạn 55 trả lời một phần, câu 7 · đoạn 52 Haiku chấm nhầm — Claude đọc đủ 43 cặp 2026-11-25 rồi chọn, Thy duyệt chữ; `honestExamples` bỏ ví dụ không còn đúng với file đang chạy); mẫu số đổi thành số cặp ngoài đáp án (đo 2026-11-25: 4.012 trong 4.280) |
-| tô sáng chỗ khớp (ADR-0037 D4) | chưa có | PR 3 (cùng ô gõ tự do: cùng cần token của câu hỏi) |
+| tô sáng chỗ khớp (ADR-0037 D4) | chưa có | **xong ở PR 3b commit 3** (2026-12-08): từ BM25 khớp được tô trong chữ gốc của đoạn và trong câu ngữ cảnh gốc; chi tiết ở mục PR 3b |
 | bảng thuật ngữ riêng của trang (luật dashboard: thuật ngữ định nghĩa tại chỗ hoặc bảng thuật ngữ) | định nghĩa tại chỗ: RAG + passage ở đầu trang, mỗi phương pháp trong Method | **xong ở PR 2a**: khối 06 "Terms used on this page" (4 nhóm, 17 mục), nhãn Key numbers link `#term-*`; markup chung với khối 06 của `/topics` qua `TermGroups` (`src/dashboard/src/components/TermGlossary.tsx`) |
 
 Đáp ứng đủ ở bản đầu: `UI-0037-static-precomputed` (nhãn "Fixed questions · precomputed"; 2 loại kết quả LLM trang
@@ -872,3 +872,257 @@ Limits khối 06 thêm HyDE-BM25 là biến thể + expand chọn sau khi xem h�
   queries" sai nhẹ khi No rewrite; **luật máy đề xuất (2 reviewer):** `[[forbid]]` "every step searches with" /
   "share(s) no word with (the|this) question" ngoài `ragPage.ts`, hoặc test so câu khối 05 với `subQueries` của cả 7
   lựa chọn; `ux-shots` thêm lượt chụp có lựa chọn khác mặc định (Expand, Decompose) — Thy chọn khi nào làm.
+
+### `/rag-pipeline` PR 3b — câu hỏi tự gõ + k1 / b + tô sáng chỗ khớp (thẻ Thy duyệt 2026-12-01)
+
+Thẻ *Trong / Ngoài / Xong khi*: `docs/status.md` mục Next 0a. Thy chọn 2026-12-01 (cả 4 qua câu hỏi, 3 theo khuyến
+nghị của Claude):
+1. **Bước bị tắt với câu tự gõ** (Dense, Hybrid, khối 06, rerank): ẩn nút + một câu lý do, như "No chunking" — lý do: không
+   sửa `ToggleGroup` dùng chung mọi trang. **Lệch hợp đồng** `UI-0037-free-query-bm25-only` (cột "Lựa chọn bị tắt vẫn
+   hiện, kèm một câu vì sao") — Claude đề xuất trước khi đọc hợp đồng. **Thy đổi 2026-12-01 (hỏi lại sau review commit 1):
+   VẪN HIỆN, bấm không được + một câu vì sao**, đúng hợp đồng — cái giá: `ToggleGroup` dùng chung thêm tuỳ chọn
+   `disabled` (trang khác không truyền thì không đổi).
+2. **Tô sáng**: chỉ tô từ khớp, không bảng điểm góp từng từ (lý do: đủ lời hứa ADR-0037 D4, tránh PR phình; bảng
+   "vì sao hạng này" có thể thành PR sau).
+3. **k1 / b** ở khối 07 cạnh bộ chọn Retrieval, chỉ hiện khi BM25 tham gia (lý do: kéo là thấy bảng xếp hạng đổi ngay bên
+   dưới; trong Method thì xa bảng).
+4. **NIT PR 3a**: nhóm liên quan trục mới **và cả nhóm chữ khối 06** (Thy chọn rộng hơn khuyến nghị "chỉ trục mới" →
+   ước lượng ~4 commit thay vì ~3).
+
+**Số đo tác động k1 / b (2026-12-01, script `data/rag_demo/measure/k1b_grid.mjs`, engine thật, file định dạng 3)**: mọi
+vị trí 2 thanh kéo (61 × 21) × 10 câu × 7 cách chia, BM25 thuần, không biến đổi, câu ngữ cảnh tắt, so với 1,2 / 0,75.
+Hạng đáp án (giữa khoảng hạng) đổi ở 4,0 % (recursive 500) → 12,5 % (semantic) số ô có đáp án (11.529 ô mỗi cách), xa
+nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi ở 40,7 % (fixed 500) → 81,5 % (semantic) số ô
+(12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
+trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
+"Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:592#BM25_SLIDER_NOTE`.
+
+**Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
+thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
+ẩn thanh kéo; Limits ghi "10 questions" cho mẫu số 9 câu) → sửa; vòng 2: 4 reviewer 0 chặn. Script đo đọc nhầm `r.from`
+/ `r.to` (không tồn tại) → khoá thực chất đã là mã chunk; sửa tường minh + ghi số đếm thô, số không đổi.
+
+**NIT commit 1 (PR chạm file sau; Thy xem):**
+- *UX:* nút Reset biến mất → focus rơi về `body` (giữ nút `disabled` hoặc đưa focus về thanh k1); nhãn b nhảy 1 ↔ 2 dòng
+  khi kéo ở 375 (ô giá trị `min-w-[8ch] text-right`); dòng ký hiệu mono ngắt "k₁ ⏎ = 1.5" (tách `bm25ParamsLine` thành
+  phần tử formula riêng); mục Method "BM25 settings k1 and b" dày (2 gạch k1 / b); nhóm thanh kéo chưa có `role="group"`
+  + `aria-labelledby`; khối Reranking bị đẩy xuống 52px khi nút Reset hiện.
+- *Chữ:* tên lệch "BM25 settings (k1 and b)" ↔ "BM25 settings k1 and b", "k1" ↔ k₁; Limits k1 / b vẫn hiện ở Dense (bọc
+  `usesBm25`); số Hybrid chưa ghi (đo 2026-12-01: hạng đáp án đổi 2,4–12 %, top 5 32,8–71,4 %, xa nhất 6 bậc — Thy chọn có
+  thêm không); "top 5" ↔ "first 5 passages", mẫu số 12.810 chưa ghi; "4% to 13%" so với 12,5 % thật; "1,281 slider
+  positions" là tổ hợp 2 thanh + tính cả vị trí mặc định; "its rank" mơ hồ; "kept from the sliders" → "not used by
+  Dense"; "follows … in full" vòng vo; nhãn k1 "how long" gợi điểm dừng (đề xuất "how much repeats of a word count");
+  câu dưới thanh kéo lặp "Defaults … the defaults", "shares" mơ hồ, thiếu khoảng 0–3 / 0–1; nhãn nhóm nên có nghĩa thường
+  "(how keyword scores are weighed)"; purpose khối 07 chưa nhắc thanh kéo; trộn chính tả Anh / Mỹ (penalised ↔
+  visualization); comment code còn nhắc "review vòng 1".
+- *Docs:* `docs/status.md` dòng "PR 3 … + k1/b" (mục Next 0) lỗi thời; dòng 579 / 582 mục bản đầu ("2 thanh kéo → PR 2",
+  "thanh kéo N → PR 3" nay PR 4).
+- *Test / máy:* không test nối state ↔ engine (đảo 2 tham số `bm25Params` khi cả hai ≤ 100 vẫn xanh); `data/` không bị
+  gitignore toàn bộ → ux-reviewer để ảnh ở `data/ux-review-tmp/` suýt bị stage (sửa `.gitignore` hoặc chỉ dẫn agent).
+  Luật đề xuất: script đo có số lên trang ghi tử / mẫu thô (đã làm cho `k1b_grid.mjs`); khoảng "x % to y %" có test từ số
+  đếm thô.
+
+**Commit 2 (câu hỏi tự gõ) — review (chạm trần 3 vòng, Thy cho vòng 4 hẹp 2026-12-01):** vòng 1 copy 1 chặn ("English
+line" ở câu tự gõ) + Claude nâng 4 (luật `ADR0037-searched-text` từng miễn `ragPage.ts` — đúng file nguồn lỗi; chữ gõ đi
+qua `rich()`; placeholder mời gõ tiếng Anh; nút tắt quá giống nút thường) → sửa; vòng 2 code + copy 1 chặn (Limits quên câu
+ngữ cảnh — `chunkTexts` nối câu Haiku viết) → sửa + test; vòng 3 code + copy 1 chặn (cùng dòng: "an English question
+matches only English words…" sai — câu không dấu so với chỉ mục bỏ dấu, "can I get a visa" ra 23 đoạn ở recursive 500 qua
+can / i / a ↔ cần / à, đo 2026-12-01). **Thy chọn 2026-12-01:** B — bỏ câu tóm tắt "khớp gì", chỉ giữ "BM25 đọc gì" (lý
+do: 3 vòng vấp cùng một câu tóm tắt cơ chế 2 nhánh dấu; Method đã có luật dấu); vòng 4 hẹp; 3 NIT sửa ngay (ngoại lệ, vì
+câu tự gõ làm người xem gặp thường xuyên): "Only 1 passages" → `shownNote` (số ít / 0), ô gõ mờ + "not in use" khi đã bấm
+câu cố định (bấm vào ô có chữ → về câu tự gõ), bỏ ô "Correct answer rank" ở câu tự gõ (L5, như "in progress"). Vòng 4
+(hẹp): auditor + copy 0 chặn; code 1 chặn (ô mờ dùng `onFocus` → đi Tab qua ô có chữ là đổi câu hỏi, WCAG 3.2.1) + ux 1
+chặn (chữ ô mờ #6b7280 trên #f1f3f6 = 4,34:1 < 4,5, axe `color-contrast` serious) — cả hai ở phần ô mờ. **Thy chọn
+2026-12-01: gỡ phần ô mờ** (ô gõ về như bản vòng 2), giữ 2 sửa kia — lý do: sửa thêm NIT trong vòng hẹp đưa code mới vào
+và sinh lỗi mới; làm lại ở PR sau kèm trạng thái câu tự gõ cho `ux-shots` để máy bắt được lỗi loại này.
+
+**NIT commit 2 (PR chạm file sau; Thy xem):**
+- *Chữ:* "typed" hai nghĩa (Q1 "a question typed without diacritics" ↔ câu tự gõ — đổi "written without"); `TYPED_METHOD`
+  "any diacritic" chưa nói đ cũng tính, chưa nói câu gõ thiếu dấu một phần thì từ không dấu không khớp ("đi lam" 33 đoạn
+  ↔ "di lam" 45); Limits "là" / "có" thiếu nghĩa tiếng Anh; "verdict" là chữ nội bộ; ý "no correct answer fixed in advance"
+  lặp 3–4 lần ở câu tự gõ; "in its own language" thừa / gợi ý trang nhận diện ngôn ngữ; "that switch" không có tiền ngữ ở
+  khối 05 (gọi tên công tắc + khối); "plus its context sentence" chưa nói 19 / 428 đoạn không có câu nào; tiêu đề khối 05
+  "Pick a question" / khối 07 "Where the answer lands" ở câu tự gõ (Thy chọn đổi theo trạng thái hay giữ); purpose khối 05
+  "searched with BM25 only" chưa giải nghĩa BM25; ghi chú dưới thanh kéo "seldom moves the correct answer" hiện cả ở câu
+  tự gõ; thuật ngữ BM25 khối 09 "as typed, or a rewrite" trùng tên nút Rewrite; Method BM25 trộn "query" / "question";
+  Limits câu tự gõ cũng hiện ở câu cố định.
+- *UX:* ô gõ còn chữ sau khi bấm câu cố định, không có dấu hiệu đang không dùng (đã thử sửa ở vòng 4 rồi gỡ — PR sau:
+  `onClick` + Enter thay `onFocus`, chữ `--text-secondary` trên `--bg-surface` ≥ 4,5:1, ghi chú qua `aria-describedby`
+  ngoài `<label>`); chú giải ("Tied", "[emoji]") vẫn hiện khi danh sách rỗng; Q10 (không đáp án) vẫn có mục ★ trong chú giải
+  (`hasAnswer` nên là `!typed && gold !== null`); nút tắt thiếu `aria-describedby` tới câu vì sao, `disabled` gốc bỏ khỏi
+  thứ tự Tab (cân nhắc `aria-disabled`); khoảng trắng ~50px dưới dòng câu con ở khối 06 (có từ trước); nền nút tắt trùng
+  nền nút phụ (`ActionButton`) — kiểm lại nếu đổi một trong hai.
+- *Code / docs:* `outcomeText` nhánh rank nhận `searched` thừa; assert `"English" not in placeholder` yếu; nhánh else của
+  `TransformBlock` chưa thụt lề lại; comment đầu `ToggleGroup` "viền đứt đậm" lỗi thời; comment số đo 14 / 409 nên ghi
+  "không phân biệt hoa thường"; audit dòng 577 / 579 (bảng bản đầu: "chưa có ô gõ → PR 2", "2 thanh kéo → PR 2");
+  `design-system.md` câu hỏi của `/rag-pipeline` "với một câu hỏi cố định"; `data-model.md` câu tự gõ thiếu "cách chia,
+  k1 / b".
+- *Máy:* `ux-shots` chưa chụp trạng thái câu tự gõ (thêm "states" theo route); phép đo nút tắt so với nút bật cùng nhóm;
+  luật đề xuất: `[[forbid]]` không được `allow` đúng file nguồn lỗi (kiểm "allow thừa"); forbid "matches only English
+  words" trong `ragPage.ts` (câu đã bỏ — làm nếu tái phát).
+
+**Commit 3 (tô sáng từ khớp, 2026-12-08) — cách làm + số đo.** Phạm vi theo lựa chọn 2 ở trên (Thy 2026-12-01): chỉ tô
+từ khớp, tô cả trong câu ngữ cảnh, Dense không tô + một câu lý do, câu tự gõ cũng tô.
+- *Từ nào được tô*: đúng những từ BM25 cộng điểm. Vị trí từ lấy từ bộ tách từ của engine (`tokenSpans` trong
+  `src/dashboard/src/lib/ragDemo/bm25.ts`, cùng regex + cùng chuẩn hoá với `tokenize`), luật dấu lấy từ `queryTerms`
+  (một nguồn với `searchBm25`), ghép ở `src/dashboard/src/lib/ragDemo/highlight.ts`. Lý do không viết bộ tìm từ riêng
+  cho phần hiển thị: hai bộ tách từ sẽ lệch nhau ở chữ hoa, dấu thanh `oà` / `òa`, khung số emoji, chữ ở dạng tách dấu.
+- *Chỉ chữ gốc*: BM25 đọc chữ gốc của đoạn + câu ngữ cảnh gốc khi công tắc có hiệu lực (`chunkTexts`), không đọc bản
+  dịch → dòng tiếng Anh không bao giờ có từ tô; chú giải nói điều này.
+- *Chữ không lấy được vị trí* (chuẩn hoá phụ thuộc ký tự bên cạnh: sigma cuối từ của tiếng Hy Lạp, jamo tiếng Hàn):
+  `tokenSpans` trả null, trang không tô gì thay vì tô lệch. 19 bài hiện tại không có ca nào (số đo dưới).
+- *Kiểu tô* (lựa chọn thiết kế của Claude, **chờ Thy duyệt**): thẻ `<mark>`, nền `--amber-soft` + chữ w600, màu chữ giữ
+  nguyên — component `MatchText` trong `AppBlock.tsx`, design-system §6. Phương án khác đã cân nhắc: chỉ nền (màu là tín
+  hiệu duy nhất, trái A2), gạch chân (giống link, trái C3).
+- *Số đo trên file demo thật* (định dạng 3, sha256 2b7c46f4e064; script `data/rag_demo/measure/highlight_check.mjs`,
+  `highlight_unmarked.mjs`, engine thật): 837 chuỗi BM25 đọc (428 đoạn + 409 câu ngữ cảnh), 58.649 token — 0 chuỗi
+  null, 0 chuỗi lệch dãy token so với `tokenize`, 0 vị trí chồng nhau. BM25, 910 cấu hình (cách chia × công tắc có
+  hiệu lực × 10 câu × 7 cách biến đổi), 62.790 lượt (cấu hình, đoạn): "đoạn có ít nhất một từ tô" trùng "đoạn nằm
+  trong danh sách BM25" ở mọi lượt (0 lệch). Hybrid, cùng 910 cấu hình, số dòng hiện ra không có từ tô nào theo lựa
+  chọn rerank: không rerank 1 / 9.112 dòng (1 cấu hình: cách "không chia", không biến đổi); cross-encoder 97 / 9.100
+  dòng (22 cấu hình); Claude Haiku 72 / 9.107 dòng (13 cấu hình) — rerank kéo lên đầu những đoạn chỉ dense tìm thấy.
+  Câu chú giải "found by dense similarity alone" tính theo dòng đang hiện nên chỉ hiện khi có dòng như vậy.
+  Cấu hình mặc định khi mở trang, BM25, 10 câu × 10 dòng đầu: 1–18 từ tô mỗi dòng, trung vị 6,4 % số từ của đoạn
+  (phân vị nội suy tuyến tính, cùng quy ước với `quartiles` của `ragPage.ts`).
+- *Câu hỏi không dấu* (Q1 là câu mở trang): từ được so sau khi bỏ dấu nên "lắm", "lầm" được tô cho "lam" — đúng với
+  cách BM25 chấm (ADR-0038 D3); chú giải thêm mệnh đề "compared with diacritics removed…" khi có câu tìm ở chế độ đó.
+- *Công tắc câu ngữ cảnh có hiệu lực*: chú giải đổi thành "a word of the passage, or of its context sentence, that
+  BM25 matched…" — có dòng chỉ mang từ tô trong câu ngữ cảnh (copy-reviewer + ux-reviewer bắt ở vòng 1).
+- *Từ thông dụng*: không có danh sách stopword nên "là", "có" cũng được tô; dòng Limits mới của khối 07 nói từ được tô
+  chưa chắc là từ quan trọng, và trang không hiện điểm góp của từng từ (bảng "vì sao hạng này" = PR sau nếu Thy muốn).
+- *Tự kiểm trạng thái* (script ở scratchpad, 1440 + 375): mặc định Hybrid, BM25, Dense (0 từ tô + câu lý do), BM25 +
+  câu ngữ cảnh bật (27 từ tô trong câu ngữ cảnh gốc, 73 trong chữ gốc, 0 trong dòng tiếng Anh), BM25 + multi-query,
+  câu tự gõ không dấu / có dấu / không khớp gì, Hybrid + cross-encoder; 0 lỗi console, không cuộn ngang.
+
+**Commit 3 — review vòng 1 (2026-12-08, 4 agent độc lập).** consistency-auditor (ADR-0031 / 0032 / 0039 / 0041 chỉ dời
+số dòng; ADR-0037 / 0038 sạch) 0 chặn; ux-reviewer 0 chặn (`ux-shots` PASS, 0 vi phạm máy trên 5 trang); copy-reviewer
+0 chặn; code-reviewer 2 chặn, đều ngoài code sản phẩm. Đã sửa:
+- *Test xanh khi code sai*: không ca thử nào có câu ở chế độ có dấu chứa một từ không dấu, nên cách viết sai "luật dấu
+  theo từng từ" (tô "làm" cho câu "đi lam") vẫn xanh. Thêm 2 ca viết tay vào `tests/rag_demo/test_highlight.py` (mức
+  từ + mức đoạn); tự làm hỏng code đúng kiểu đó → test đỏ.
+- *Số sai trong docs*: trung vị ghi 6,5 % do script lấy phần tử giữa phía trên; đo lại bằng phân vị nội suy = 6,4 %.
+- *Chú giải thiếu câu ngữ cảnh* (copy-reviewer + ux-reviewer cùng nêu, xếp NIT; Claude nâng lên sửa ngay vì ở dòng chỉ
+  có từ tô trong câu ngữ cảnh, chú giải mô tả sai cái đang hiện): `matchLegend` nhận thêm `context`, có test.
+- *Số "1 dòng không có từ tô" thiếu điều kiện* (code-reviewer, NIT; sửa cùng lúc vì đang sửa đúng câu đó): ghi rõ
+  "không rerank" + đo thêm 2 lựa chọn rerank.
+
+**Commit 3 — review vòng 2 (agent mới, chỉ phần vừa sửa).** code-reviewer 0 chặn (tự làm hỏng `matchSpans` /
+`queryMatcher` / `matchLegend` trên bản sao: mọi cách viết sai đã thử đều làm test đỏ), ux-reviewer 0 chặn (`ux-shots`
+PASS), copy-reviewer 1 chặn — do chính lần sửa vòng 1 gây ra: chú giải đã tách "the passage" và "its context sentence",
+nhưng câu cuối vẫn ghi "A passage with no marked word was found by dense similarity alone", nên dòng chỉ có từ tô trong
+câu ngữ cảnh (BM25 có tìm thấy) bị đọc thành "chỉ do dense" (tái hiện: Q6, một đoạn mỗi bài, công tắc bật, Hybrid +
+cross-encoder). Code vốn đúng (`unmarkedRow` tính cả câu ngữ cảnh), chỉ chữ lệch. Đã sửa: khi công tắc có hiệu lực, câu
+cuối là "A passage with no marked word, in its own text or in its context sentence, was found by dense similarity
+alone."; test ghim cả 2 dạng; tự kiểm đúng trạng thái đó ở 1440 + 375 (0 lỗi console, không cuộn ngang).
+
+**Commit 3 — review vòng 3 (agent mới, chỉ phần vừa sửa; trần 3 vòng).** copy-reviewer 0 chặn (đối chiếu trên trang thật
+và engine: mọi dòng 0 từ tô vắng khỏi mọi danh sách BM25, mọi dòng có từ tô — kể cả dòng chỉ tô trong câu ngữ cảnh —
+nằm trong danh sách BM25). code-reviewer 1 chặn, chỉ ở test: các ca ghim 2 dạng câu dense để `folded` và `context`
+luôn cùng giá trị, nên chọn câu theo `folded` vẫn xanh (lần thứ 2 trong commit này gặp kiểu "ca thử không tách được 2
+cách viết"). Theo trần 3 vòng Claude dừng, báo Thy; Thy cho commit (2026-12-09) → Claude làm phương án đã đề xuất: thêm
+4 ca test có `folded` ≠ `context` và `searched` đổi khi `context` giữ nguyên, không đụng code sản phẩm; tự làm hỏng cách
+chọn câu 8 kiểu (theo `folded`, `context && folded`, `context || folded`, ghép với `searched` 2 kiểu, luôn tắt, luôn
+bật, đảo) → cả 8 làm test đỏ. Không gọi vòng 4.
+
+**Commit 3 — NIT để lại (chưa sửa; Thy xem, sửa ở PR chạm file đó).**
+- *Thêm ở vòng 3*: 3 tên cho cùng một thứ trong chú giải và thuật ngữ ("the passage", "its own text", "a passage's
+  original text") — gợi ý câu cuối "A passage with no marked word in either place was found by dense similarity alone."
+  (**Thy quyết**); kiểu lỗi "2 tham số boolean luôn cùng giá trị trong các ca ghim" lặp ở hàm chữ → đề xuất test máy:
+  với hàm chữ thuần có ≥ 2 tham số boolean, so cả ma trận tổ hợp với bảng kỳ vọng viết tay (lỗi reviewer bắt lần 2 →
+  luật máy).
+- *Thêm ở vòng 2*: lời gọi `matchLegend` trong `PassagesBlock` không có test máy (đổi `withContext` thành
+  `settings.context` thì "No chunking" + công tắc bật nói sai mà mọi cổng vẫn xanh) → gom `matcher` + `unmarkedRow` +
+  lời gọi vào một hàm thuần có test; `MATCH_METHOD` chỉ nói "passage words", chưa nhắc câu ngữ cảnh; ở khổ 1024 mục
+  "Matched word" thêm 1 dòng khi công tắc bật, tăng khoảng trống dưới hộp Key numbers.
+- *Chữ (copy-reviewer)*: (1) bước 8 của bản đồ gộp 2 ý, chủ thể "Retrieval … marks" trong khi trang mới là bên tô;
+  (2) "matched with a word of" + mệnh đề dấu treo sau dấu phẩy — đề xuất tách câu; (3) câu Dense "not marked with
+  Dense: it compares…" cụt, "it" mơ hồ; (4) `MATCH_METHOD` không nói khớp với gì; (5) `MATCH_LIMIT` một câu 3 ý, "little
+  weight" lỏng ở cách chia Semantic → "less weight than a rare one"; (6) `MATCH_TERM`: "that switch" thiếu từ đứng
+  trước, "original text" lệch nhãn "original language", không nói tô ở khối nào; (7) "any of the queries searched" khi
+  chỉ có 1 câu (Rewrite, HyDE); (8) Method BM25 có từ trước: "a question typed without diacritics" nay nên là "a query
+  written…"; ví dụ "là" / "có" ở khối 05 chưa có chú nghĩa. **Thy quyết**: "marked" hay "highlighted" ("marked" đang
+  mang nghĩa "gắn nhãn" ở chỗ khác của trang); thêm dòng Limits "câu không dấu → từ khác nghĩa viết giống nhau được tô
+  và chấm như một từ" (dòng đầu khi mở trang tô cả "bật" lẫn "bất" cho "bat"); chú nghĩa "diacritics" một lần.
+- *Trình bày (ux-reviewer)*: chú giải "Matched word" là mục dài nhất của hộp chú giải ở 375 (**Thy quyết** có rút câu không); mẫu "a" dễ đọc
+  nhầm thành mạo từ; với HyDE mật độ từ tô cao tới mức phần tô kém phân biệt; người không đọc tiếng Việt không biết nghĩa của từ
+  được tô (cần dữ liệu dịch theo từ — **Thy quyết**); chú giải vẫn hiện khi danh sách rỗng; đệm 2px của `<mark>` tạo
+  khe trước dấu câu; đổi Dense ↔ BM25 làm 1 đoạn ở 375 dài thêm 1 dòng; có từ trước: URL dài tràn cột chữ ở 375 (trang
+  không cuộn ngang) → `overflow-wrap: anywhere`.
+- *Code + test (code-reviewer)*: `tokenSpans` trả null thì bỏ tô cả đoạn dù BM25 vẫn chấm (0 / 837 chuỗi hiện tại) →
+  thêm kiểm ở bước dựng file demo; bảng chữ của test ngẫu nhiên thiếu U+FE0E; ký tự vô hình / NFD viết thô trong
+  `test_highlight.py` → viết bằng `\u…`; 2 script đo trên dữ liệu thật không vào CI; comment đầu `highlight.ts` ghi
+  "đối chiếu với `searchBm25`" (thật ra là danh sách của `retrieve`); `tokens.map(foldToken)` thừa trong `queryTerms`;
+  cỡ chữ `text-[12.5px]` viết tại chỗ ở mục chú giải; `MATCH_METHOD` nói "in the list above" cả khi đang chọn Dense.
+- *Hợp đồng UI (consistency-auditor)*: `docs/design/ui-contract.md` chưa có dòng `UI-0037-…` cho việc tô sáng.
+- *Máy đo của Claude*: `states_extra.mjs` phần đối chiếu từ tô với câu hỏi chưa hề chạy (bộ chọn sai) — phép đối chiếu
+  độc lập của ux-reviewer trên trang thật thay cho nó (số của reviewer, Claude chưa đo lại nên không ghi ở đây).
+
+**Commit 4 (chữ khối 06 của PR 3a + ảnh README, 2026-12-09).** Phạm vi Claude hiểu từ thẻ mục (6) "NIT chữ khối 06 của
+PR 3a": các NIT chữ ở mục "NIT commit 3" của PR 3a nằm trong khối 06 hoặc tả khối 06 (bản đồ bước 7, ghi chú Stage 2,
+thuật ngữ rewriting / HyDE). Đã sửa:
+- Bản đồ bước 7 hết tự mâu thuẫn ("Rewrites the question… no rewrite") → "Chooses what is searched…, with 6 options",
+  dấu phẩy Oxford; ghi chú Stage 2 thêm bước biến đổi.
+- Purpose khối 06 "each option" → "the chosen option"; ý "Language" dùng tên nút "the Expand list" + lý do thật
+  ("because its prompt asks for them" — `TRANSFORM_SYSTEM`).
+- Key numbers: ghi chú "One ranked list, used as it is." (sai với Hybrid) → "A single query: no lists of queries to
+  merge."; ô "Written by Claude Haiku" = 0 → "This option searches the question only." + thêm `term`.
+- Nhãn bản tiếng Anh "written by … with the query" → "in the same reply as the query".
+- Method: viết hoa theo nhãn nút (Expand, Step-back, Multi-query, Decompose — như khối 05); nêu `MultiQueryRetriever`;
+  "one scale" → nói thẳng khối 07 hiện điểm gộp "merged over N queries (RRF)" khi BM25 / Dense đứng một mình; mục mới
+  "Where the options come from": Ma et al. 2023 (arXiv 2305.14283), Gao et al. 2022 (2212.10496), Zheng et al. 2023
+  (2310.06117), Rackauckas 2024 (2402.03367) — researcher kiểm từng trang arXiv 2026-12-09; LangChain
+  `MultiQueryRetriever` gộp bằng `unique_union`, không RRF (đọc mã nguồn).
+- Thuật ngữ "Question rewriting" hết "Changing the question" (Expand / Step-back chỉ thêm câu); HyDE trích Gao et al.,
+  nói rào ("tends to land among…" — bài báo không viết "closer to"), nói BM25 cũng tìm bằng bài giả.
+- `transformAnswer` với 1 câu con (số ít, vẫn qua bước gộp) có test; `embeddingMethodText` "HyDE posts"; About
+  "Computed in advance" nhắc câu Haiku viết × đoạn khi file không còn chờ phần "transformed".
+- Ảnh `docs/screenshots/rag-pipeline.png` chụp lại (`npm run screenshots -- rag-pipeline`).
+- Tự kiểm: 7 lựa chọn × Q1 / Q3 ở 1440 + 375 — chữ ANSWER + Key numbers đúng, 0 lỗi console, không cuộn ngang; `ux-shots`
+  PASS 5 trang.
+
+Để lại (ngoài khối 06 hoặc cần Thy chọn): tên chung "query" / "rewritten query" (đổi khắp trang — Thy chọn);
+`chunkingPoint` + mạo từ "the / a whole content unit" (khối 03); Method BM25 "question words" (khối 07); câu "Original
+wording" của khối 05; mọi NIT khối 07 ở vòng 2–3 (nhãn gộp 3 dòng ở 1440, câu trỏ công thức RRF, `rankedNote` "any of
+the queries" khi 1 câu, "which shows the rewritten queries" khi No rewrite); "Three other phrasings" viết cứng (mã);
+mục *Docs (auditor)* của NIT commit 3.
+
+**Commit 4 — review vòng 1 (2026-12-09).** code-reviewer 0 chặn; copy-reviewer 1 chặn + 1 "chặn nếu kiểm lại đúng";
+ux-reviewer `ux-shots` PASS, 2 chặn (một trùng copy, một là neo tham chiếu dời dòng do chính bản sửa). Researcher kiểm
+lại trên ar5iv: (1) Ma et al. 2023 có cấu hình "LLM as a frozen rewriter" ("We first prompt an LLM to generate the
+query") — câu cũ "which trains its rewriter, whereas Claude Haiku is only prompted here" hàm ý sai → "in its prompted
+form…; the paper’s main method also trains a small rewriter with reinforcement learning, which this page does not do";
+(2) HyDE §3.2 lấy trung bình vector của N bài giả + vector câu hỏi (phương trình 8) — thuật ngữ HyDE nay nói bài báo làm
+vậy, trang tìm bằng một bài giả; (3) Rackauckas 2024 ghi RAG-Fusion do Raudaschl phổ biến (Towards Data Science, 2023) →
+"(Raudaschl, 2023; evaluated by Rackauckas, 2024)". Neo `ui-contract.md` chạy `--fix-refs`.
+
+**NIT commit 4 (chưa sửa; Thy xem):**
+- *Một thứ ba tên*: "a list of related terms" (Method, thuật ngữ), "the Expand list" (ý Language), "expansion(s)" (2 dòng
+  Limits khối 06, `embeddingMethodText`) — chốt cùng lúc với tên chung "query" / "rewritten query" (**Thy quyết**: "the
+  list of related terms" hay "the Expand terms"). Đề xuất máy (lỗi đổi tên sót chỗ, lần 2 sau "the HyDE post"):
+  `[[forbid]]` "expansion" trong `ragPage.ts` / `RagPipelineView.tsx` kèm test câu đúng cùng từ khoá.
+- *Bước 7 + ghi chú Stage 2 + purpose khối 06*: "the question as it is, or texts…" / "rewrite it if an option is
+  chosen" / "or rewritten first" bỏ sót Expand / Step-back tìm cả hai, "No rewrite" cũng là lựa chọn, "rerank" là tuỳ
+  chọn; "6 options" cạnh 7 nút; tên lựa chọn viết thường ở bước 7; dấu phẩy Oxford ở bước 7 là chỗ duy nhất trên trang
+  (**Thy quyết**: bỏ cho khớp trang hay thêm khắp trang).
+- *Câu chữ*: "A single query: no lists of queries to merge." ("lists of queries" đọc thành danh sách câu hỏi); Decompose
+  2 câu "all written" → "both"; ý Language "writes" (thì hiện tại cho chữ viết sẵn) + 3 ý một câu; Method "Merging" câu 2
+  dài 4 vế + "N" trong nhãn trích; thuật ngữ "Question rewriting" định nghĩa bằng "Searching" (lệch loại); About "between
+  A, and B, and C"; mục nguồn chưa nói Expand / Decompose không theo nguồn riêng (**Thy quyết**: thêm câu "no single
+  source" hay nhờ researcher tìm query2doc / least-to-most); câu LangChain nên dời sang mục "Which queries are searched";
+  thuật ngữ HyDE lặp 2 dòng Limits khối 06.
+- *Code*: câu Method "with BM25 or Dense alone … merged score" không rẽ nhánh theo `pending.transformed` (file định dạng
+  2: Dense + gộp hiện "in progress"); ghi chú Key numbers "Their ranked lists…" số nhiều khi gộp 1 câu (không xảy ra với
+  dữ liệu); 2 nhánh mới trong TSX (ô = 0, About theo `pending`) chưa có test máy — nên chuyển vào `ragPage.ts`; bước 4
+  "Vector DB" của bản đồ chưa nhắc câu Haiku viết (cùng lỗ hổng đã vá ở About).
+- *Dữ liệu (ngoài commit)*: bản Expand tiếng Việt của Q3 có "sưởi ưởi" — lỗi output Haiku, trang giữ nguyên output máy.
+
+**Commit 4 — review vòng 2 (agent mới, chỉ phần vừa sửa):** code-reviewer + copy-reviewer 0 chặn (đối chiếu câu mới với
+ar5iv + engine: HyDE tìm đúng `[t.hyde]`, một bài giả, không kèm câu hỏi; 18 neo `path:N#Tên` trỏ đúng). NIT vòng 2:
+"in its prompted form" là tiếng nghề + "the paper’s main method" hơi quá (rewriter có warm-up giám sát rồi RL — đề xuất
+"the paper also proposes training a small rewriter (supervised warm-up, then reinforcement learning)"); câu Step-back
+"which also … both" mơ hồ chủ ngữ; thuật ngữ HyDE gọi "made-up passage" rồi "made-up post" (chỗ khác đều "post"),
+"land among" mơ hồ, "with BM25 as well" đọc 2 nghĩa và không rẽ nhánh theo `pending.transformed`; comment nguồn
+2305.14283 phía trên còn ghi như thể chỉ có RL; ý nguồn của mục này (đầu mục Commit 4) chưa có Raudaschl. **Đề xuất
+luật máy (lỗi bắt lần 2: "closer to" của HyDE, "trains its rewriter" của Ma et al.)**: mọi câu trích `et al\., 20\d\d`
+trong `src/dashboard/src/` có comment ngay trên ghi câu nguyên văn của nguồn + ngày kiểm — Thy chọn khi nào làm.

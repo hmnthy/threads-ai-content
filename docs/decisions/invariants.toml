@@ -1262,3 +1262,17 @@ pattern = '(?i)\b(each|every) (passage )?with its context sentence'
 why = "Từ ADR-0039 D2: đoạn trùng cả bài (không chia, bài ngắn hơn cửa sổ, thread 1 post) không có câu ngữ cảnh"
 fix = "Ghi bằng số đếm của đoạn đang hiện (VD 'all 3 passages have a context sentence'), hoặc nêu ngoại lệ đoạn trùng cả bài"
 paths = ["src/**", "README*.md"]
+
+[[forbid]]
+id = "ADR0037-searched-text"
+adr = "0037"
+# Lỗi reviewer bắt lần 2 (RAG PR 3a commit 3: code + copy-reviewer — "shares no word with the question" sai khi khối 06
+# thay câu hỏi; RAG PR 3b thêm câu tự gõ — ADR-0037 D11): BM25 khớp từ với câu hỏi, các câu con của khối 06, hoặc câu
+# người xem gõ. Câu nói khớp với CÁI GÌ phải lấy từ `searchedText` trong ragPage.ts (test mọi giá trị của trục ở
+# tests/rag_demo/test_rag_page.py), không viết cứng. Không miễn file nào, kể cả ragPage.ts — nơi từng chứa 2 câu viết cứng
+# (code-reviewer vòng 1: miễn đúng file nguồn của lỗi là lỗ hổng). Ca miss là câu đúng cùng từ khoá ("…shares a word
+# with your question…", "…with the query…"). Test hit/miss: tests/scripts/test_consistency.py
+pattern = '(?i)\bshares? (no|a) words? with (the|this) question\b'
+why = "Từ ADR-0037 D11 + D7: BM25 tìm bằng câu hỏi, các câu con của khối 06, hoặc câu tự gõ — 'the question' viết cứng sai ở 2 trục sau"
+fix = "Dùng `searchedText(searchedOf(typed, transform))` / `emptyListSentence` của ragPage.ts, hoặc nói chung 'the query'"
+paths = ["src/**", "README*.md"]

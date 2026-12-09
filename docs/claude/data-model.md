@@ -57,7 +57,7 @@ POST /me/threads                         # Đăng bài — KHÔNG dùng: dự á
 | `is_ghost_post`, `poll_attachment`, `gif_attachment`, `location_id` | ⚠️ Không lỗi nhưng **0/100 item có data** (test 50 post + 50 reply, 2026-08-30) | Nhiều khả năng tác giả chưa từng dùng các tính năng này — KHÔNG kết luận field sai, nhưng cũng chưa có bằng chứng field đúng. Lưu schema nullable, không dùng trong scoring tới khi có post thật dùng chúng |
 | `enable_reply_approvals` | ⚠️ Tương tự — có thể chỉ là param lúc publish, không đọc lại được | Không dùng trong V1 |
 | Metric **"shares"** | ❌ Không tồn tại — post-level insights chỉ có `views, likes, replies, reposts, quotes` (verify 2026-08-28) | Loại khỏi mọi công thức Engagement/Share rate tới khi tìm được field thật (nếu có) |
-| `text` — emoji riêng của Threads | ⚠️ API trả emoji chỉ có trên Threads thành ký tự `▓` (U+2593 "DARK SHADE"); emoji Unicode thường (🇨🇵, 😋…) trả đúng. Thy đối chiếu ứng dụng Threads 2026-11-12 trên **1 bài, 1 vị trí** (post `18078938867456185`); DB lúc đó có 224 post chứa ký tự này | Tokeniser BM25 của demo RAG bỏ qua nó (không phải chữ / số); `/rag-pipeline` chỉ lúc hiển thị thay bằng nhãn `[emoji]` (Thy chọn 2026-11-12, `src/dashboard/src/lib/ragPage.ts:597#showEmoji`). Trang khác vẫn hiện `▓` — chưa xử lý; embedding / gom cụm đọc nguyên ký tự |
+| `text` — emoji riêng của Threads | ⚠️ API trả emoji chỉ có trên Threads thành ký tự `▓` (U+2593 "DARK SHADE"); emoji Unicode thường (🇨🇵, 😋…) trả đúng. Thy đối chiếu ứng dụng Threads 2026-11-12 trên **1 bài, 1 vị trí** (post `18078938867456185`); DB lúc đó có 224 post chứa ký tự này | Tokeniser BM25 của demo RAG bỏ qua nó (không phải chữ / số); `/rag-pipeline` chỉ lúc hiển thị thay bằng nhãn `[emoji]` (Thy chọn 2026-11-12, `src/dashboard/src/lib/ragPage.ts:671#showEmoji`). Trang khác vẫn hiện `▓` — chưa xử lý; embedding / gom cụm đọc nguyên ký tự |
 
 ### Metrics lấy từ API
 
@@ -646,7 +646,7 @@ BM25 của demo (ADR-0038): công thức Lucene, `IDF = log(1 + (N − n + 0,5) 
 token theo âm tiết, không stopword, câu có dấu so khớp có dấu, câu không dấu so khớp bản bỏ dấu; hoà điểm xếp theo mã
 chunk (luật này dùng chung cho dense, gộp câu con, trộn, cross-encoder; Haiku và MMR giữ thứ tự bước trước — ADR-0041,
 mục "Luật xếp hạng cho mọi bước" bên dưới). Đáp án đúng theo mã bài, câu 5 và 8 thêm vị trí ký tự, bước dựng bằng Python tính sẵn chunk nào trúng.
-Chi tiết token (ADR-0039 D4, `src/dashboard/src/lib/ragDemo/bm25.ts:42#tokenize`): bỏ ký tự đi kèm emoji; token mở đầu bằng
+Chi tiết token (ADR-0039 D4, `src/dashboard/src/lib/ragDemo/bm25.ts:50#tokenize`): bỏ ký tự đi kèm emoji; token mở đầu bằng
 chữ hoặc số; số thập phân chỉ áp cho token toàn số (`2,5kg` thành `2,5` + `kg`, `15km` giữ một token, `12.5.2026` là một
 token); dấu thanh trên nguyên âm sau ở cụm oa, oe, uy gộp về nguyên âm đầu (`tuỳ` = `tùy`), chỉ ở cuối token và không sau
 `q`. `œ`, `æ` không đổi: 0 lần trong 20 bài lúc đóng băng.
