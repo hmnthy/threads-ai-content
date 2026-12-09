@@ -234,6 +234,49 @@ def test_shown_note_counts_singular_plural_zero_and_ties(tmp_path: Path) -> None
     ]
 
 
+def test_shown_note_names_a_k_the_viewer_set(tmp_path: Path) -> None:
+    # Review vòng 1 commit 2: K khác mặc định 10 là người xem kéo ở khối 08;
+    # K = 1 không in "first 1" / "1th"
+    got = call(
+        tmp_path,
+        [
+            {"fn": "shownNote", "args": [1, 1]},
+            {"fn": "shownNote", "args": [3, 1]},
+            {"fn": "shownNote", "args": [4, 2]},
+            {"fn": "shownNote", "args": [20, 20]},
+            {"fn": "shownNote", "args": [7, 20]},
+        ],
+    )
+    assert got == [
+        "The first passage of the ranked list (K, set in block 08).",
+        "The first passage (K, set in block 08), plus 2 tied with it.",
+        "The first 2 (K, set in block 08), plus 2 tied with the 2nd.",
+        "The first 20 of the ranked list (K, set in block 08).",
+        "Only 7 passages were ranked, fewer than the 20 the page shows (K, set in block 08).",
+    ]
+
+
+def test_ordinal_suffixes(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [{"fn": "ordinal", "args": [n]} for n in [1, 2, 3, 4, 11, 12, 13, 20, 21, 22, 50, 111]],
+    )
+    assert got == [
+        "1st",
+        "2nd",
+        "3rd",
+        "4th",
+        "11th",
+        "12th",
+        "13th",
+        "20th",
+        "21st",
+        "22nd",
+        "50th",
+        "111th",
+    ]
+
+
 def test_gold_rank_note_by_question_rule(tmp_path: Path) -> None:
     got = call(
         tmp_path,
@@ -1355,3 +1398,191 @@ def test_alpha_zero_sentences_name_the_fused_score_when_reranked(tmp_path: Path)
             "is 0, tied with every such passage."
         )
         assert "it scores 0" not in legend
+
+
+# ---- RAG PR 4a commit 2: khối 08 Post-retrieval (Thy chọn 2026-12-09: tách theo bước) ----
+
+
+def _rank(start: int, end: int | None = None) -> dict[str, Any]:
+    return {"kind": "rank", "from": start, "to": start if end is None else end}
+
+
+BOTH_NOTE = "With 2 answering content units, this is the rank of whichever of the 2 appears later."
+
+
+def test_post_answer_names_every_rerank_outcome(tmp_path: Path) -> None:
+    # Chuỗi mong đợi viết cứng (không đọc nhánh từ code đang thử); mỗi cặp nhánh liền nhau có 1 ca
+    one = _question("single")
+    both = _question("both")
+    q10 = _question("none", number=10)
+
+    def post(**overrides: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {
+            "question": one,
+            "typed": False,
+            "rerank": "cross_encoder",
+            "before": _rank(7),
+            "after": _rank(2),
+            "block": 20,
+            "k": 10,
+            "searched": "question",
+            "listEmpty": False,
+        }
+        args.update(overrides)
+        return {"fn": "postAnswer", "args": [args]}
+
+    got = call(
+        tmp_path,
+        [
+            post(typed=True, rerank="none", before=None, after=None, block=0),
+            post(rerank="none", before=_rank(3), after=_rank(3), block=0),
+            post(block=0, before={"kind": "not-found"}, after={"kind": "not-found"}),
+            post(question=q10, before=None, after=None),
+            post(
+                before={"kind": "filtered", "step": "metadata"},
+                after={"kind": "filtered", "step": "metadata"},
+            ),
+            post(before=_rank(30), after=_rank(30)),
+            post(before=_rank(21), after=_rank(21)),
+            post(rerank="haiku", before=_rank(3), after=_rank(3)),
+            post(before=_rank(3, 4), after=_rank(4)),
+            post(before=_rank(20), after=_rank(1)),
+            post(),
+            post(question=both, before=_rank(2), after=_rank(14)),
+            # Câu 2 unit (review vòng 1 commit 2): rerank đổi được unit nào đến sau cùng
+            # → câu nói về CHỈ SỐ
+            post(question=both, before=_rank(3), after=_rank(2)),
+            post(question=both, before=_rank(2), after=_rank(2)),
+            post(question=both, before=_rank(3, 4), after=_rank(4)),
+            post(question=both, before=_rank(25), after=_rank(25)),
+        ],
+    )
+    assert got == [
+        "A typed question is not reranked, so the final list is block 07’s list, "
+        "cut to the top 10.",
+        "No reranking is chosen, so the final list is block 07’s list, cut to the top 10. "
+        "The correct answer is at rank 3, inside the top 10.",
+        "No passage is left to rerank. The correct answer is not found: BM25 gives it a score "
+        "of 0, because it shares no word with the question.",
+        "No content unit answers Q10, so there is no correct passage to rank. Cross-encoder "
+        "reranking reorders the top 20 passages; the top passage is still only the closest match.",
+        "The correct answer was removed by the metadata filter. Reranking only reorders the "
+        "passages it receives, so it cannot bring the answer back.",
+        "The correct answer is at rank 30 (outside top 10): it is below the 20 passages that "
+        "are reranked, so reranking does not move it.",
+        # mốc: hạng 21 với khối 20 → dưới khối; hạng 20 → trong khối (ca kế)
+        "The correct answer is at rank 21 (outside top 10): it is below the 20 passages that "
+        "are reranked, so reranking does not move it.",
+        "Claude Haiku reranking leaves the correct answer at rank 3, inside the top 10.",
+        "The correct answer goes from rank 3–4 to rank 4, inside the top 10; the two ranks "
+        "overlap, so reranking may not have moved it.",
+        "Cross-encoder reranking moves the correct answer up from rank 20 to rank 1, "
+        "inside the top 10.",
+        "Cross-encoder reranking moves the correct answer up from rank 7 to rank 2, "
+        "inside the top 10.",
+        "Cross-encoder reranking moves the correct answer rank down from rank 2 to rank 14 "
+        "(outside top 10). " + BOTH_NOTE,
+        "Cross-encoder reranking moves the correct answer rank up from rank 3 to rank 2, "
+        "inside the top 10. " + BOTH_NOTE,
+        "Cross-encoder reranking leaves the correct answer rank at rank 2, inside the top 10. "
+        + BOTH_NOTE,
+        "The correct answer rank goes from rank 3–4 to rank 4, inside the top 10; the two "
+        "ranks overlap, so reranking may not have changed it. " + BOTH_NOTE,
+        # dưới khối: unit sau cùng giữ hạng, unit kia vẫn đứng trên nó → vẫn nói về 1 unit
+        "The later of the 2 answering content units is at rank 25 (outside top 10): it is "
+        "below the 20 passages that are reranked, so reranking does not move it.",
+    ]
+
+
+def test_reranked_note_counts_the_block(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "rerankedNote", "args": [22, 63, 20]},
+            {"fn": "rerankedNote", "args": [20, 63, 20]},
+            {"fn": "rerankedNote", "args": [20, 20, 20]},
+            {"fn": "rerankedNote", "args": [7, 7, 20]},
+            {"fn": "rerankedNote", "args": [1, 1, 5]},
+            {"fn": "rerankedNote", "args": [1203, 1203, 50]},
+            {"fn": "rerankedNote", "args": [5, 65, 5]},
+            {"fn": "rerankedNote", "args": [30, 30, 30]},
+        ],
+    )
+    assert got == [
+        "The top 20 (N, a design choice), plus 2 tied with the 20th.",
+        "The top 20 of the 63 ranked passages (N, a design choice).",
+        "All 20 ranked passages (N = 20, a design choice).",
+        "All 7 ranked passages: the list is shorter than N = 20.",
+        "The only ranked passage: the list is shorter than N = 5.",
+        # N khác mặc định 20 = người xem kéo → không phải lựa chọn thiết kế (review vòng 1 commit 2)
+        "The top 50 (N, set in this block), plus 1,153 tied with the 50th.",
+        "The top 5 of the 65 ranked passages (N, set in this block).",
+        "All 30 ranked passages (N = 30, set in this block).",
+    ]
+
+
+def test_moved_marks_and_slider_note(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "movedText", "args": [5]},
+            {"fn": "movedText", "args": [1]},
+            {"fn": "movedText", "args": [-1]},
+            {"fn": "movedText", "args": [-3]},
+            {"fn": "beforeText", "args": [3, 4]},
+            {"fn": "beforeText", "args": [7, 7]},
+            {"fn": "postSliderNote", "args": [True]},
+            {"fn": "postSliderNote", "args": [False]},
+            {"const": "TOP_N_SLIDER"},
+            {"const": "TOP_K_SLIDER"},
+        ],
+    )
+    assert got[0] == {"shown": "▲ 5", "spoken": "moved up 5 places"}
+    assert got[1] == {"shown": "▲ 1", "spoken": "moved up 1 place"}
+    assert got[2] == {"shown": "▼ 1", "spoken": "moved down 1 place"}
+    assert got[3] == {"shown": "▼ 3", "spoken": "moved down 3 places"}
+    assert got[4:6] == ["before: 3–4", "before: 7"]
+    assert got[6] == (
+        "N = 20 and K = 10 by default (design choices). Passages tied with the Nth are reranked "
+        "too, and passages tied with the Kth are shown too. K also sets how many passages "
+        "block 07 shows."
+    )
+    assert got[7] == (
+        "K = 10 by default (a design choice). Passages tied with the Kth are shown too. "
+        "K also sets how many passages block 07 shows."
+    )
+    # ADR-0041 Luật chung 5: N 5–50 bước 5, K 1–20 bước 1
+    assert got[8] == {"min": 5, "max": 50, "step": 5, "start": 20}
+    assert got[9] == {"min": 1, "max": 20, "step": 1, "start": 10}
+
+
+def test_retrieval_only_turns_off_every_later_step(tmp_path: Path) -> None:
+    config = {
+        "rerank": "cross_encoder",
+        "haikuFilter": True,
+        "nearDuplicate": True,
+        "mmr": True,
+        "topN": 35,
+        "topK": 4,
+        "alpha": 30,
+        "retriever": "hybrid",
+    }
+    got = call(tmp_path, [{"fn": "retrievalOnly", "args": [config]}])
+    assert got[0] == {
+        **config,
+        "rerank": "none",
+        "haikuFilter": False,
+        "nearDuplicate": False,
+        "mmr": False,
+    }
+
+
+def test_post_retrieval_block_sits_after_retrieval(tmp_path: Path) -> None:
+    got = call(tmp_path, [{"const": "RAG_SECTIONS"}, {"const": "PIPELINE_STEPS"}])
+    sections = got[0]
+    assert [s[0] for s in sections][6:] == ["passages", "post", "about", "terms"]
+    # số khối liền nhau 01, 02, … — chèn khối không làm lệch số
+    assert [s[1] for s in sections] == [f"{i:02d}" for i in range(1, len(sections) + 1)]
+    step9 = next(step for step in got[1] if step["number"] == 9)
+    assert step9["block"] == "post"
+    assert step9["status"] == "on-page"

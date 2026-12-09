@@ -512,7 +512,7 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
   | 4 | Vector DB | không có, có chủ đích (ADR-0037 D3: điểm tính sẵn trong 1 file + chỉ mục BM25 trong trình duyệt) | — (bản đồ nói rõ) |
   | 7 | Pre-retrieval | **xong ở RAG PR 3a**: khối riêng 06 (Thy chọn 2026-11-27) — 7 lựa chọn dùng chung state với khối kết quả, liệt kê đúng các câu con bước tìm nhận (tiếng Anh trước, chữ gốc dưới), gộp RRF; dense của câu biến đổi ở file định dạng 3 | ô gõ tự do → PR 3b; `self_query`, `route` của chuẩn không có trong ADR-0037 D7 |
   | 8 | Retrieval | BM25 / dense / hybrid RRF | **xong ở RAG PR 4a commit 1**: weighted / DBSF + thanh kéo α (chỉ khi Hybrid), lọc metadata là lựa chọn đầu của khối 07 (Thy chọn 2026-12-09); `parent_document`, `sentence_window`, `multi_hop` không có trong ADR |
-  | 9 | Post-retrieval | rerank cross-encoder / Haiku | trước/sau + mũi tên, lọc gần trùng / Haiku / metadata, MMR → PR 4; nén context, sắp xếp context không có trong ADR |
+  | 9 | Post-retrieval | rerank cross-encoder / Haiku | **commit 2 RAG PR 4a**: khối riêng 08 (Thy chọn 2026-12-09 tách theo bước) — rerank + thanh kéo N / K, danh sách cuối ghi hạng trước rerank + mũi tên; lọc metadata ở khối 07 (commit 1). Còn: lọc gần trùng / Haiku, MMR → commit 3; nén context, sắp xếp context không có trong ADR |
   | 10–11 | Prompt, Generation | không có, có chủ đích (ADR-0001, ADR-0037 D4: cổng F đóng) | — (bản đồ nói rõ) |
 
   Thứ tự PR 2–4 ở bảng trên (gợi ý của Claude, không phải ràng buộc kỹ thuật) thay thứ tự cũ trong bảng "Dòng hợp đồng"
@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:774#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:780#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1194,3 +1194,72 @@ câu nói "before reranking"; test 3 cách rerank × 2 câu (đỏ khi gỡ bả
   không thụt lề, đọc như dòng mới (`Formula` trong `AppBlock.tsx`, mẫu chung → thụt lề treo).
 - **Đề xuất luật (code-reviewer, lần 2 cùng gốc)**: câu khẳng định về điểm / hạng / hoà phải nói điểm của bước nào
   (trộn hay rerank); test phủ tích các trục đổi được số đó: cách trộn × 2 đầu α × rerank × có lọc.
+- **NIT vòng 3 commit 1** (ghi ở commit 2 như đã báo Thy): chú giải α = 0 có rerank "its fused score, before reranking,
+  is 0" đọc vấp → "With α = 0, its weighted fusion score (the score before reranking) is 0, tied with every such
+  passage"; "tied with every such passage" chưa tính bộ lọc → "… in the list"; `FusionSetting.rerank` nên bắt buộc
+  (TypeScript bắt chỗ gọi quên truyền); ghi chú "Passages ranked" α = 0 + rerank: ", before reranking" bám lỏng.
+
+**Commit 2 — khối 08 Post-retrieval.** Thy chọn 2026-12-09 (2 câu hỏi bật ra, kèm bản phác): (1) **tách theo bước** —
+khối 07 "What retrieval finds" dừng ở danh sách sau bước tìm (hạng đáp án sau bước tìm), bộ chọn rerank + thanh kéo N
+(5–50 bước 5, mặc định 20) và K (1–20, mặc định 10) + danh sách cuối + hạng đáp án cuối sang khối 08 "Where the answer
+lands" (lý do: đúng luật hợp đồng "mỗi khối một bước, theo thứ tự"; người xem thấy hạng đổi giữa 07 và 08); (2) **một
+danh sách** theo thứ tự sau rerank, mỗi dòng "before: 7" + "▲ 5" / "▼ 1" (vừa khổ 375px, dùng lại `PassageRow`; hai cột
+cạnh nhau cần component mới và phải xếp chồng ở 375). Không rerank → khối 08 không lặp danh sách của khối 07. Khối 07
+chạy lại cùng cấu hình với mọi bước sau tắt (`retrievalOnly`), engine không đổi. Thuật ngữ Top-N / Top-K / hạng đáp
+án sửa vì câu cũ "chỉ hiện top 10 nên không đoạn 'not reranked' nào hiện" sai khi có thanh kéo N.
+
+*Review vòng 1 commit 2* — 3 CHẶN đã sửa: (1) câu trả lời khối 08 với câu cần 2 content unit (Q3, Q7) gán chuyển động
+cho "the later of the 2 …" — rerank đổi được unit nào đến sau cùng (Q3 recursive 500: unit 2 từ 3 lên 1, unit 1 từ 1
+xuống 2 → chỉ số 3 → 2, không unit nào đi 3 → 2; code-reviewer đo 26/84 ô ở cấu hình mặc định) → câu nói về chỉ số "the
+correct answer rank" + câu "With 2 answering content units, this is the rank of whichever of the 2 appears later";
+nhánh "dưới khối N" giữ câu về unit (unit sau cùng nằm ngoài khối, unit kia vẫn đứng trên nó) (code + copy-reviewer);
+(2) "(a design choice)" ở Key number "Passages shown" (khối 07 + 08) và "Passages reranked" sai khi người xem kéo N / K
+→ chỉ giá trị mặc định 20 / 10 là lựa chọn thiết kế, khác mặc định ghi "(K, set in block 08)" / "(N, set in this
+block)"; K = 1 không in "first 1" / "1th" (thêm `ordinal`, cả chú giải "Tied across the cut") (3 reviewer); (3) cụm
+"before: 15 ▲ 14" nowrap tràn cột trái 96px 11–26px, dính chữ đoạn ở ≥ 640px → 2 mảnh, xuống dòng giữa 2 mảnh, cột
+trái 112px (cả danh sách láng giềng khối 04 để cùng khung); đo lại 768 / 1024 / 1440 × N 50, K 20, Haiku, Q6 BM25: 0
+dòng tràn, khe 24px (ux-reviewer).
+- *NIT chữ (copy + code-reviewer)*: câu 1 unit "moves the correct answer down from rank 2 to rank 9" đúng ở cấp unit
+  nhưng đoạn ★ tốt nhất có thể đổi (copy đo 21 / 54 ô; code đo 4.784 / 24.696 lần chạy) → người dò ▲▼ trên dòng ★ thấy
+  lệch; gợi ý nói "the best-ranked correct passage is now a different one"; "Passages shown" khối 08 khi không rerank
+  báo 10 mà khối không có dòng nào → "Shown in block 07 …" hoặc ẩn; `MOVED_RULE` "rank in block 07" có thể vượt K (khối
+  07 chỉ hiện K) → "block 07’s full list"; "No arrow … may not have moved" sai với before 1 → 1 → "the rank is the same,
+  or the ranges overlap"; Method "p: position of passage d in that list" → nêu p_before / p_after; purpose khối 08 "rank
+  before" cụt; purpose khối 07 "Block 08 then reranks this list" sai khi none → "can rerank" (cả ux-reviewer); bản đồ
+  bước 9 nêu N / K trước khi định nghĩa; nhãn "List sizes (N and K)" (N không phải cỡ danh sách); không rerank + Q10 "The
+  list shows what retrieval returns anyway" trỏ danh sách không có ở khối 08; "cut to the top 10" thừa (khối 07 đã cắt
+  ở K); "Correct answer rank" (07) / "Final correct answer rank" (08) → "… after retrieval"; Method khối 06 "before
+  reranking, block 07 shows" thừa vế; thiếu mục thuật ngữ "Rank before reranking (▲ / ▼)".
+- *NIT trình bày (ux-reviewer, máy đo PASS 0 vi phạm)*: khối 08 không danh sách → cột trái trống ~160–189px dưới
+  ANSWER (L5) — gợi ý thêm câu "Choose Cross-encoder or Claude Haiku …" (Thy duyệt chữ); thanh K nhảy sang cột phải
+  khi bật rerank — ô N tắt kèm lý do "N applies only with reranking" (ux-reviewer khuyên, cùng mẫu
+  `UI-0037-free-query-bm25-only`) hay K ở ô cố định (**Thy quyết**); "inside the top 10" / "(outside top 1)" lệch cách
+  viết; chú giải ★ hiện ở Q10 (có từ trước, cả khối 07 → `hasAnswer={!typed && question.rule !== "none"}`); ký hiệu "▲▼"
+  rộng hơn cột ký hiệu 20px của `Legend`.
+- *NIT nhất quán (consistency-auditor, 0 CHẶN)*: dòng `UI-0037-free-query-bm25-only` cột B thiếu neo
+  `PostRetrievalControls`; comment trên `PassagesNotes` còn nói "Not reranked không hiện vì K=10<N=20"; dòng 859 ghi
+  Terms "nay khối 09" (nay 10); `docs/claude/architecture.md` chưa nhắc khối 08.
+- *NIT test (code-reviewer)*: chưa test nối dây `movedOf` / `before={goldRetrieved}` / khối 07 nhận `retrieved` — đột
+  biến truyền `gold` thay `goldRetrieved` vẫn xanh → tách `movedOf` thành hàm thuần trong `ragPage.ts` + test fixture.
+- **Đề xuất luật (lỗi lặp lần 2)**: (a) code-reviewer — câu nói về một thực thể (unit / đoạn) qua 2 bước phải nhận định
+  danh thực thể ở cả 2 bước, không chỉ số chính; test có ca đổi chỗ; (b) ux-reviewer — `ux-shots` chưa bắt chữ nowrap
+  tràn ô lưới ở trạng thái tương tác (lần 1: URL tràn 27px commit 1) → phép đo L2 `scrollWidth > clientWidth` / mép
+  phải vượt ô kế + trạng thái "rerank Cross-encoder" cho /rag-pipeline + trang mẫu đúng / sai. Cả hai cần Thy duyệt
+  phạm vi (luật máy = việc riêng).
+
+*Review vòng 2 commit 2* — 0 CHẶN (code + copy + ux-reviewer, agent mới, chỉ soát phần sửa). code-reviewer chứng minh
+nhánh "dưới khối N" của câu 2 unit đúng (khối rerank luôn kết thúc ở ranh giới nhóm hoà; quét 88.200 lần chạy, 558 ca
+2 unit dưới khối, 0 sai) và đột biến 4 bản sửa → test đỏ; ux-reviewer đo 10 trạng thái × 4 khổ → 0 dòng tràn, 3 danh
+sách 04 / 07 / 08 cùng khung 112px. NIT mới:
+- *Chữ*: câu 2 unit lặp "rank" ("moves the correct answer rank up from rank 3 to rank 2") → "improves the correct
+  answer rank from 3 to 2" (copy + code); 4 cách gọi một khái niệm ("appears later" / "found later" / "the later one to
+  appear" / "The later of the 2") → một cụm "the one found later" như thuật ngữ `answer-rank`; khối 08 tự gọi "(K, set
+  in block 08)" cạnh "(N, set in this block)" → `shownNote` nhận khối (copy + ux); "fewer than the 20 the page shows"
+  khi danh sách ngắn hơn K → "fewer than K = 20 (…), so all of them are shown"; nhánh dưới khối khi 2 unit cùng một
+  nhóm hoà ở đuôi → thêm "(they are tied)" (chưa đo trên data thật).
+- *Trình bày (ux)*: "· · not reranked" — ký hiệu chú giải "·" bị nối thêm " · " (`PassageRow`, có từ trước trên `main`,
+  nay lộ khi kéo N < K).
+- *Test (code-reviewer)*: chú giải "Tied across the cut" nằm trong TSX → nhánh K = 1 / `ordinal(k)` không có test; nên
+  có test engine cho bất biến "khối rerank kết thúc ở ranh giới nhóm hoà" (câu "dưới khối giữ hạng" dựa vào nó).
+- **Đề xuất luật (code-reviewer, lặp)**: câu có nhánh theo trạng thái (K, N, rerank) phải là hàm thuần trong `lib/`
+  để test được.

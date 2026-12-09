@@ -23,6 +23,7 @@ import {
   type KeyNumber,
 } from "@/components/AppBlock";
 import { MIX_MAX, MIX_MIN } from "@/components/PostingTimeHeatmap";
+import { POST_LIMITS, postMethodSteps, PostRetrievalControls } from "@/components/RagPostRetrieval";
 import { TermGroups, type TermGroup } from "@/components/TermGlossary";
 import { getRagDemoFile } from "@/lib/api";
 import { count } from "@/lib/landing";
@@ -47,10 +48,10 @@ import {
   type MetadataSelection,
   type ThreadPart,
 } from "@/lib/ragDemo/filters.ts";
-import { DEFAULT_PIPELINE, runPipeline, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
+import { arrows, DEFAULT_PIPELINE, runPipeline, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
 import { RRF_K } from "@/lib/ragDemo/fuse.ts";
 import { matchSpans, queryMatcher, type QueryMatcher } from "@/lib/ragDemo/highlight.ts";
-import { TOP_N_DEFAULT, type Rerank } from "@/lib/ragDemo/rerank.ts";
+import type { Rerank } from "@/lib/ragDemo/rerank.ts";
 import {
   buildWayIndex,
   contextEffective,
@@ -63,6 +64,16 @@ import type { Row } from "@/lib/ragDemo/rank.ts";
 import {
   ALPHA_LABEL,
   ALPHA_SLIDER,
+  beforeText,
+  MOVED_NAME,
+  MOVED_RULE,
+  movedText,
+  ordinal,
+  postAnswer,
+  rerankedNote,
+  retrievalOnly,
+  TOP_K_SLIDER,
+  TOP_N_SLIDER,
   FUSION_LIMITS,
   FUSIONS_SHOWN,
   fusionNote,
@@ -148,7 +159,6 @@ import {
   ragNumber,
   ragShort,
   rankText,
-  RERANKS_SHOWN,
   RETRIEVERS_SHOWN,
   scoreName,
   WAYS_SHOWN,
@@ -185,6 +195,9 @@ type Settings = {
   fusion: Fusion;
   alpha: number;
   metadata: MetadataSelection;
+  // RAG PR 4a commit 2: thanh kéo N (cỡ khối rerank) và K (số đoạn danh sách cuối hiện) của khối 08; giá trị nguyên
+  topN: number;
+  topK: number;
 };
 
 // Mặc định khi mở trang (ADR-0041): câu 1, recursive 500, câu ngữ cảnh tắt, không biến đổi, hybrid RRF, chưa rerank,
@@ -203,9 +216,12 @@ const START: Settings = {
   fusion: DEFAULT_PIPELINE.fusion,
   alpha: DEFAULT_PIPELINE.alpha,
   metadata: NO_METADATA_FILTER,
+  topN: TOP_N_SLIDER.start,
+  topK: TOP_K_SLIDER.start,
 };
 
-const K = DEFAULT_PIPELINE.topK;
+// Mặc định của K cho chữ không theo trạng thái (bảng thuật ngữ); khối 07 / 08 dùng `settings.topK`
+const K_DEFAULT = TOP_K_SLIDER.start;
 
 // Cấu hình thật sự chạy: câu tự gõ chỉ BM25, không biến đổi, không rerank (ADR-0041 Luật chung 9 — engine ném lỗi nếu
 // nhận câu tự gõ với bước khác). Trang hiện nút theo cấu hình này; các nút không chạy được tắt kèm lý do
@@ -294,7 +310,7 @@ export function RagPipelineView() {
   const view = effectiveSettings(settings);
   // null = đang ở câu tự gõ; "" = chưa gõ gì (không chạy, khối kết quả nhắc gõ)
   const typedText = settings.source === "typed" ? settings.typed.trim() : null;
-  const result = useMemo(() => {
+  const runs = useMemo(() => {
     if (!demo || !index || !question) return null;
     if (typedText === "") return null;
     const config = {
@@ -308,8 +324,20 @@ export function RagPipelineView() {
       fusion: view.fusion,
       alpha: view.alpha,
       metadata: view.metadata,
+      topN: view.topN,
+      topK: view.topK,
     };
-    return runPipeline(demo, index, typedText === null ? { question } : { freeText: typedText }, config);
+    const query = typedText === null ? { question } : { freeText: typedText };
+    // Khối 07 hiện danh sách ngay sau bước tìm: chạy lại cùng cấu hình với mọi bước sau tắt (Thy chọn tách theo bước,
+    // 2026-12-09); không có bước sau nào bật thì hai lần chạy cho cùng kết quả → dùng lại
+    const final = runPipeline(demo, index, query, config);
+    const plain = retrievalOnly(config);
+    const sameAsFinal =
+      plain.rerank === config.rerank &&
+      plain.haikuFilter === config.haikuFilter &&
+      plain.nearDuplicate === config.nearDuplicate &&
+      plain.mmr === config.mmr;
+    return { final, retrieved: sameAsFinal ? final : runPipeline(demo, index, query, plain) };
   }, [
     demo,
     index,
@@ -325,6 +353,8 @@ export function RagPipelineView() {
     view.fusion,
     view.alpha,
     view.metadata,
+    view.topN,
+    view.topK,
   ]);
 
   if (failed) {
@@ -338,7 +368,7 @@ export function RagPipelineView() {
       />
     );
   }
-  if (!demo || !question || (!result && typedText !== "")) {
+  if (!demo || !question || (!runs && typedText !== "")) {
     return (
       <div className="flex flex-col gap-10" aria-busy="true" aria-label="Loading the demo data">
         <div className="h-[320px] motion-safe:animate-pulse rounded-xl bg-bg-surface" />
@@ -347,8 +377,12 @@ export function RagPipelineView() {
     );
   }
 
-  // Câu tự gõ không có đáp án chốt trước → không hạng đáp án (ADR-0041 "Hạng của đáp án" mục 1)
+  // Câu tự gõ không có đáp án chốt trước → không hạng đáp án (ADR-0041 "Hạng của đáp án" mục 1). Hai hạng: sau bước tìm
+  // (khối 07) và trên danh sách cuối (khối 08)
+  const result = runs?.final ?? null;
+  const retrieved = runs?.retrieved ?? null;
   const gold = result && typedText === null ? goldAnswer(question, result) : null;
+  const goldRetrieved = retrieved && typedText === null ? goldAnswer(question, retrieved) : null;
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
   return (
     <div className="flex flex-col gap-10">
@@ -363,8 +397,18 @@ export function RagPipelineView() {
         question={question}
         typedText={typedText}
         settings={view}
+        result={retrieved}
+        gold={goldRetrieved}
+        update={update}
+      />
+      <PostRetrievalBlock
+        demo={demo}
+        question={question}
+        typedText={typedText}
+        settings={view}
         result={result}
         gold={gold}
+        before={goldRetrieved}
         update={update}
       />
       <AboutBlock demo={demo} />
@@ -472,37 +516,17 @@ function QuestionBlock({
   );
 }
 
-function PassagesBlock({
-  demo,
-  question,
-  typedText,
-  settings,
-  result,
-  gold,
-  update,
-}: {
-  demo: DemoFile;
-  question: Question;
-  typedText: string | null; // null = câu cố định; "" = câu tự gõ chưa có chữ (result null)
-  settings: Settings; // cấu hình hiệu lực (`effectiveSettings`)
-  result: PipelineResult | null;
-  gold: GoldAnswer | null;
-  update: (patch: Partial<Settings>) => void;
-}) {
-  const typed = typedText !== null;
-  const searched = searchedOf(typed, settings.transform);
-  const fixedCount = demo.questions.length;
-  const total = demo.ways[settings.way].length;
-  const pending = pendingOf(demo);
-  // "dense trần cần phần còn chờ" (câu ngữ cảnh bật + Dense): không có danh sách nào — khối không in số nào, kể cả 0
-  // (0 đoạn đã xếp là kết quả thật của BM25, khác với "chưa tính")
-  const inProgress = result !== null && result.final === null;
-  const bm25Only = result !== null && result.retrieval.plan.status === "bm25-only";
+// Phần chung của danh sách xếp hạng ở khối 07 và khối 08 (RAG PR 4a commit 2): bộ tìm thật sự xếp, danh sách trước /
+// sau cắt top-K, đoạn đáp án, bộ tô từ khớp, dòng không có từ tô, số câu con khi gộp
+function useListView(
+  demo: DemoFile,
+  question: Question,
+  typed: boolean,
+  settings: Settings,
+  result: PipelineResult | null,
+) {
   const ranker = result === null ? settings.retriever : rankedBy(settings.retriever, result.retrieval.plan.status);
   const ranked = result?.final ?? [];
-  // RAG PR 4a: lọc metadata đang bỏ bớt đoạn → các câu "every passage" phải nói "every passage the filter keeps"
-  const filtered = result !== null && result.candidates.length < total;
-  const listEmpty = result !== null && result.final !== null && result.final.length === 0;
   const shown = result?.cut ? ranked.slice(0, result.cut.shown) : [];
   // Câu tự gõ không có đoạn trúng nào để đánh dấu ★
   const goldChunks = new Set(typed ? [] : Object.values(question.gold_chunks[settings.way]).flat());
@@ -526,6 +550,48 @@ function PassagesBlock({
     });
   // Số câu con khi cách biến đổi qua bước gộp: điểm của dòng là tổng RRF (nhãn `scoreName`)
   const mergedQueries = transformMerges(settings.transform) ? subQueryRows(question, settings.transform).length : null;
+  return { ranker, ranked, shown, goldChunks, withContext, matcher, unmarkedRow, mergedQueries };
+}
+
+function PassagesBlock({
+  demo,
+  question,
+  typedText,
+  settings,
+  result,
+  gold,
+  update,
+}: {
+  demo: DemoFile;
+  question: Question;
+  typedText: string | null; // null = câu cố định; "" = câu tự gõ chưa có chữ (result null)
+  settings: Settings; // cấu hình hiệu lực (`effectiveSettings`)
+  result: PipelineResult | null;
+  gold: GoldAnswer | null;
+  update: (patch: Partial<Settings>) => void;
+}) {
+  const typed = typedText !== null;
+  const searched = searchedOf(typed, settings.transform);
+  const fixedCount = demo.questions.length;
+  const total = demo.ways[settings.way].length;
+  const pending = pendingOf(demo);
+  const K = settings.topK;
+  // RAG PR 4a commit 2: khối này dừng ở bước tìm (rerank ở khối 08) → câu chữ đọc cấu hình không rerank
+  const retrieval: Settings = { ...settings, rerank: "none" };
+  // "dense trần cần phần còn chờ" (câu ngữ cảnh bật + Dense): không có danh sách nào — khối không in số nào, kể cả 0
+  // (0 đoạn đã xếp là kết quả thật của BM25, khác với "chưa tính")
+  const inProgress = result !== null && result.final === null;
+  const bm25Only = result !== null && result.retrieval.plan.status === "bm25-only";
+  const { ranker, ranked, shown, goldChunks, withContext, matcher, unmarkedRow, mergedQueries } = useListView(
+    demo,
+    question,
+    typed,
+    settings,
+    result,
+  );
+  // RAG PR 4a: lọc metadata đang bỏ bớt đoạn → các câu "every passage" phải nói "every passage the filter keeps"
+  const filtered = result !== null && result.candidates.length < total;
+  const listEmpty = result !== null && result.final !== null && result.final.length === 0;
   // Nguyên nhân "in progress" (chỉ file định dạng 2): phần chờ nào cấu hình đang cần
   const cause = {
     context: pending.context && withContext,
@@ -552,7 +618,7 @@ function PassagesBlock({
       label: "Passages ranked",
       term: "passage",
       share: { part: ranked.length, whole: total, of: `${count(total)} passages` },
-      note: rankedNote(ranker, searched, filtered, settings),
+      note: rankedNote(ranker, searched, filtered, retrieval),
     },
     { value: count(shown.length), label: "Passages shown", term: "top-k", note: shownNote(shown.length, K) },
   ];
@@ -566,8 +632,8 @@ function PassagesBlock({
       id="passages"
       n={ragNumber("passages")}
       short={ragShort("passages")}
-      title="Where the answer lands"
-      purpose="Choose how the content units are cut into passages, whether the question is rewritten, which content units are searched, how passages are retrieved and fused, and whether they are reranked; the ranking below updates at once."
+      title="What retrieval finds"
+      purpose={`Choose how the content units are cut into passages, whether the question is rewritten, which content units are searched, and how passages are retrieved and fused; the ranking below updates at once. Block ${ragNumber("post")} then reranks this list.`}
     >
       <div className="flex flex-col gap-5">
         <ChunkingControls
@@ -605,25 +671,10 @@ function PassagesBlock({
         {usesBm25(settings.retriever) ? <Bm25Sliders settings={settings} update={update} /> : null}
         {/* RAG PR 4a: cách trộn chỉ có nghĩa khi Hybrid (một bộ tìm thì không có bước trộn — ADR-0041) */}
         {settings.retriever === "hybrid" ? <FusionControls settings={settings} update={update} /> : null}
-        <Control label={`Reranking (rescores the top ${TOP_N_DEFAULT} passages; ${TOP_N_DEFAULT} is a design choice)`}>
-          <ToggleGroup
-            label="Reranking"
-            options={(["none", "cross_encoder", "haiku"] as const).map((key) => ({
-              key,
-              label: RERANKS_SHOWN[key],
-              disabled: typed && key !== "none",
-            }))}
-            value={settings.rerank}
-            onChange={(rerank) => {
-              if (!typed) update({ rerank });
-            }}
-          />
-          {typed ? <p className={`m-0 ${TYPE.note}`}>{typedOffReason("rerank", fixedCount)}</p> : null}
-        </Control>
       </div>
       <AnswerRow
         answer={answer}
-        points={noList || typed ? [] : unitPoints(question, gold, searched)}
+        points={noList || typed ? [] : unitPoints(question, gold, searched, K)}
         // "in progress" / câu tự gõ còn trống: không số nào có giá trị, không có danh sách → bỏ hộp số, chú giải và danh
         // sách; câu trả lời trải hết bề rộng (L5: không chừa cột phải toàn "—", không khung rỗng để lại khoảng trống)
         keyNumbers={noList ? undefined : keyNumbers}
@@ -632,9 +683,10 @@ function PassagesBlock({
           noList ? undefined : (
             <PassagesNotes
               hasAnswer={!typed}
-              settings={settings}
+              settings={retrieval}
               fallbackNote={bm25Only ? inProgressText("hybrid", cause) : null}
               shown={shown}
+              moved={false}
               legend={contextCopy(pending).legend}
               matchRule={matchLegend(
                 ranker,
@@ -642,7 +694,7 @@ function PassagesBlock({
                 matcher !== null && matcher.folded.size > 0,
                 unmarkedRow,
                 withContext,
-                settings,
+                retrieval,
               )}
             />
           )
@@ -662,8 +714,9 @@ function PassagesBlock({
                   way={settings.way}
                   row={row}
                   position={i + 1}
+                  k={K}
                   retriever={ranker}
-                  rerank={settings.rerank}
+                  rerank="none"
                   isGold={goldChunks.has(row.chunk)}
                   withContext={withContext}
                   mergedQueries={mergedQueries}
@@ -739,38 +792,189 @@ function PassagesBlock({
               "μ, σ: mean and sample standard deviation of that list’s scores over every passage left after the filter, counting BM25 scores of 0 (a design choice; Qdrant uses the results each query returns) · if all scores are equal, or there is one passage, each gets 0.5",
             ],
           },
-          {
-            title: "Cross-encoder reranking",
-            // 3 reviewer vòng 1 (2026-11-25): nhóm hoà vắt mốc N vào cả khối rerank (`rerankBlockSize`), mốc cắt K
-            // không vượt khối → với K < N không đoạn "not reranked" nào hiện được
-            plain: `Rereads the question and each of the top ${TOP_N_DEFAULT} passages (a design choice; passages tied with the ${TOP_N_DEFAULT}th are included) together with BAAI/bge-reranker-v2-m3 and sorts them by its score (a raw logit: higher means more relevant). Passages below them keep their order and are marked “not reranked”; since the page shows only the top ${K}, none of them appears here.`,
-          },
-          {
-            title: "Claude Haiku reranking",
-            plain: `Claude Haiku 5.5 (prompt version ${rerankPromptVersion(demo)}) gave each question–passage pair a score from 0 (not about the question’s topic) to 3 (answers the question directly); 2 or more is labelled “keep” (a design choice; on the prompt’s scale, 2 means “partly answers”). Equal scores keep the order of the step before, so two setups can rank the same passages differently.`,
-          },
+          // RAG PR 4a commit 2: 2 mục rerank + ngoại lệ Haiku của "Ranks and ties" sang Method khối 08
           {
             title: "Ranks and ties",
             plain:
-              "Scores are rounded to 6 decimals. Passages with equal rounded scores are tied: they share a rank range, shown as “3–4”, because no single order between them is more correct. Claude Haiku reranking is the exception: equal Haiku scores keep the order of the step before, so they get separate ranks unless they were already tied there.",
+              "Scores are rounded to 6 decimals. Passages with equal rounded scores are tied: they share a rank range, shown as “3–4”, because no single order between them is more correct.",
           },
         ]}
         limits={[
-          // ADR-0039 D2: rerank chấm chữ gốc của đoạn, không kèm câu ngữ cảnh, để số cặp không nhân đôi
-          "Both rerankers score the original question and the passage alone, without its context sentence, so the number of scored pairs does not double.",
           // chỉ với file còn phần chờ (định dạng 2, bản trên Blob tới lần publish kế tiếp)
           ...(pending.context || pending.transformed
             ? [
                 "With a rewrite or the context sentence on, only BM25 uses them: dense similarity for rewritten questions and for passages with their context sentence is not computed yet, so Dense shows “in progress” and Hybrid falls back to BM25.",
               ]
             : []),
-          "The cross-encoder is run with a limit of 1,024 tokens per question–passage pair (a design choice; the model accepts more); every pair in this demo fits, so nothing is cut.",
           "With 19 content units, a different setup often moves the answer by only a few ranks; the page shows mechanisms, not which setup is best.",
           ...BM25_SLIDER_LIMITS,
           ...FUSION_LIMITS,
           MATCH_LIMIT,
         ]}
       />
+    </Section>
+  );
+}
+
+// Khối 08 Post-retrieval (RAG PR 4a commit 2, Thy chọn 2026-12-09): rerank + thanh kéo N / K + danh sách cuối; mỗi dòng
+// đã rerank ghi hạng ở khối 07 + mũi tên. Không rerank → không lặp danh sách của khối 07 (cùng thứ tự), chỉ câu trả lời
+// + Key numbers. `before` = hạng đáp án ở danh sách khối 07
+function PostRetrievalBlock({
+  demo,
+  question,
+  typedText,
+  settings,
+  result,
+  gold,
+  before,
+  update,
+}: {
+  demo: DemoFile;
+  question: Question;
+  typedText: string | null;
+  settings: Settings; // cấu hình hiệu lực (`effectiveSettings`)
+  result: PipelineResult | null;
+  gold: GoldAnswer | null;
+  before: GoldAnswer | null;
+  update: (patch: Partial<Settings>) => void;
+}) {
+  const typed = typedText !== null;
+  const searched = searchedOf(typed, settings.transform);
+  const pending = pendingOf(demo);
+  const K = settings.topK;
+  const inProgress = result !== null && result.final === null;
+  const { ranker, ranked, shown, goldChunks, withContext, matcher, unmarkedRow, mergedQueries } = useListView(
+    demo,
+    question,
+    typed,
+    settings,
+    result,
+  );
+  const listEmpty = result !== null && result.final !== null && result.final.length === 0;
+  const step = result?.rerank ?? null;
+  const block = step === null ? 0 : step.output.filter((row) => !row.notReranked).length;
+  // Hạng ở danh sách vào rerank (= danh sách khối 07) + mũi tên, theo mã chunk. Commit này danh sách cuối = đầu ra rerank;
+  // đuôi "not reranked" không có mũi tên (ADR-0041) và không cần "before" (hạng giữ nguyên, nhãn đã nói)
+  const movedOf = useMemo(() => {
+    if (step === null) return null;
+    const input = new Map(step.input.map((row) => [row.chunk, row]));
+    const out = arrows(step);
+    return new Map(
+      step.output.map((row, i) => {
+        const was = input.get(row.chunk);
+        if (was === undefined) throw new Error(`chunk ${row.chunk} is not in the rerank input`);
+        return [row.chunk, { from: was.tiedFrom, to: was.tiedTo, arrow: out[i] }] as const;
+      }),
+    );
+  }, [step]);
+  const cause = {
+    context: pending.context && withContext,
+    transformed: pending.transformed && settings.transform !== "none",
+  };
+  const noList = inProgress || result === null;
+  const keyNumbers: KeyNumber[] = [
+    ...(typed
+      ? []
+      : [
+          {
+            value: gold && gold.main.kind === "rank" ? rankText(gold.main.from, gold.main.to) : "—",
+            label: "Final correct answer rank",
+            term: "answer-rank",
+            note: goldRankNote(question, K),
+          },
+        ]),
+    ...(step === null
+      ? []
+      : [
+          {
+            value: count(block),
+            label: "Passages reranked",
+            term: "top-n",
+            share: { part: block, whole: ranked.length, of: `${count(ranked.length)} ranked passages` },
+            note: rerankedNote(block, ranked.length, settings.topN),
+          },
+        ]),
+    { value: count(shown.length), label: "Passages shown", term: "top-k", note: shownNote(shown.length, K) },
+  ];
+  const answer =
+    typedText === ""
+      ? typedPassagesAnswer("", 0)
+      : inProgress
+        ? inProgressText("dense", cause)
+        : postAnswer({
+            question,
+            typed,
+            rerank: settings.rerank,
+            before: before?.main ?? null,
+            after: gold?.main ?? null,
+            block,
+            k: K,
+            searched,
+            listEmpty,
+          });
+  return (
+    <Section
+      id="post"
+      n={ragNumber("post")}
+      short={ragShort("post")}
+      title="Where the answer lands"
+      purpose={`Choose whether the top of block ${ragNumber("passages")}’s list is reranked, how many passages are reranked (N) and how many the final list shows (K). Each reranked passage shows its rank before and how far it moved.`}
+    >
+      <PostRetrievalControls
+        settings={settings}
+        offReason={typed ? typedOffReason("rerank", demo.questions.length) : null}
+        update={update}
+      />
+      <AnswerRow
+        answer={answer}
+        points={noList || typed ? [] : unitPoints(question, gold, searched, K)}
+        keyNumbers={noList ? undefined : keyNumbers}
+        extra={
+          noList || step === null ? undefined : (
+            <PassagesNotes
+              hasAnswer={!typed}
+              settings={settings}
+              fallbackNote={null}
+              shown={shown}
+              moved
+              legend={contextCopy(pending).legend}
+              matchRule={matchLegend(
+                ranker,
+                searched,
+                matcher !== null && matcher.folded.size > 0,
+                unmarkedRow,
+                withContext,
+                settings,
+              )}
+            />
+          )
+        }
+        below={
+          noList || step === null ? undefined : (
+            <ol className="m-0 flex list-none flex-col p-0">
+              {shown.map((row, i) => (
+                <PassageRow
+                  key={row.chunk}
+                  demo={demo}
+                  way={settings.way}
+                  row={row}
+                  position={i + 1}
+                  k={K}
+                  moved={row.notReranked ? null : (movedOf?.get(row.chunk) ?? null)}
+                  retriever={ranker}
+                  rerank={settings.rerank}
+                  isGold={goldChunks.has(row.chunk)}
+                  withContext={withContext}
+                  mergedQueries={mergedQueries}
+                  fusion={settings.fusion}
+                  matcher={matcher}
+                />
+              ))}
+            </ol>
+          )
+        }
+      />
+      <MethodSection steps={postMethodSteps(rerankPromptVersion(demo))} limits={[...POST_LIMITS]} />
     </Section>
   );
 }
@@ -927,10 +1131,10 @@ function Control({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function unitPoints(question: Question, gold: GoldAnswer | null, searched: Searched): ReactNode[] {
+function unitPoints(question: Question, gold: GoldAnswer | null, searched: Searched, k: number): ReactNode[] {
   if (gold === null || question.gold_unit_ids.length < 2) return [];
   return question.gold_unit_ids.map(
-    (unit, i) => `**Content unit ${i + 1} of the answer:** ${outcomeText(gold.units[unit], K, searched)}.`,
+    (unit, i) => `**Content unit ${i + 1} of the answer:** ${outcomeText(gold.units[unit], k, searched)}.`,
   );
 }
 
@@ -941,6 +1145,7 @@ function PassagesNotes({
   settings,
   fallbackNote,
   shown,
+  moved,
   legend,
   matchRule,
   hasAnswer,
@@ -948,6 +1153,7 @@ function PassagesNotes({
   settings: Settings;
   fallbackNote: string | null;
   shown: Row[];
+  moved: boolean; // RAG PR 4a commit 2: danh sách có cột hạng trước rerank + mũi tên (khối 08 khi rerank chạy)
   legend: string;
   matchRule: string;
   hasAnswer: boolean; // câu tự gõ: không đoạn nào mang ★ → bỏ mục ★ khỏi chú giải
@@ -966,8 +1172,11 @@ function PassagesNotes({
       <PassageLegend
         hasAnswer={hasAnswer}
         rerank={settings.rerank}
+        n={settings.topN}
+        k={settings.topK}
+        moved={moved}
         notReranked={settings.rerank !== "none" && shown.some((row) => row.notReranked)}
-        acrossCut={shown.length > K}
+        acrossCut={shown.length > settings.topK}
         context={contextEffective(settings.way, settings.context)}
         contextRule={legend}
         matchRule={matchRule}
@@ -979,6 +1188,9 @@ function PassagesNotes({
 function PassageLegend({
   hasAnswer,
   rerank,
+  n,
+  k,
+  moved,
   notReranked,
   acrossCut,
   context,
@@ -987,6 +1199,9 @@ function PassageLegend({
 }: {
   hasAnswer: boolean;
   rerank: Rerank;
+  n: number;
+  k: number;
+  moved: boolean;
   notReranked: boolean;
   acrossCut: boolean;
   context: boolean;
@@ -1007,11 +1222,12 @@ function PassageLegend({
           : "equal score after rounding; the rank is a range.",
     },
   ];
+  if (moved) items.push({ mark: <Mark>▲▼</Mark>, name: MOVED_NAME, rule: MOVED_RULE });
   if (acrossCut) {
-    items.push({ mark: <Mark>+</Mark>, name: "Tied across the cut", rule: `tied with the ${K}th passage, so it is shown even though it is past the first ${K}.` });
+    items.push({ mark: <Mark>+</Mark>, name: "Tied across the cut", rule: k === 1 ? "tied with the first passage, so it is shown too, even though K = 1." : `tied with the ${ordinal(k)} passage, so it is shown even though it is past the first ${k}.` });
   }
   if (notReranked) {
-    items.push({ mark: <Mark>·</Mark>, name: "Not reranked", rule: `outside the top ${TOP_N_DEFAULT}; it keeps its rank and score from retrieval.` });
+    items.push({ mark: <Mark>·</Mark>, name: "Not reranked", rule: `outside the top ${n}; it keeps its rank and score from retrieval, and has no arrow.` });
   }
   if (rerank === "haiku") {
     items.push({ mark: <Mark>✓</Mark>, name: "Keep / drop", rule: "Haiku score 2 or more is “keep”, below 2 is “drop”; the label does not remove the passage." });
@@ -1056,6 +1272,8 @@ function PassageRow({
   way,
   row,
   position,
+  k,
+  moved = null,
   retriever,
   rerank,
   isGold,
@@ -1068,6 +1286,9 @@ function PassageRow({
   way: Way;
   row: Row;
   position: number;
+  k: number;
+  // RAG PR 4a commit 2 (Thy chọn 2026-12-09): hạng ở danh sách khối 07 + mũi tên (null = không vẽ, ADR-0041)
+  moved?: { from: number; to: number; arrow: number | null } | null;
   retriever: Retriever;
   rerank: Rerank;
   isGold: boolean;
@@ -1083,12 +1304,12 @@ function PassageRow({
   const labels = [
     isGold ? "★ correct answer" : null,
     tied ? "= tied" : null,
-    position > K ? "+ tied across the cut" : null,
+    position > k ? "+ tied across the cut" : null,
     row.notReranked && rerank !== "none" ? "· not reranked" : null,
     rerank === "haiku" && !row.notReranked ? (haikuKeeps(row.score) ? "✓ keep" : "✗ drop") : null,
   ].filter((label): label is string => label !== null);
   return (
-    <li className="grid grid-cols-1 gap-3 border-t border-border-hairline py-5 first:border-t-0 sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-6">
+    <li className="grid grid-cols-1 gap-3 border-t border-border-hairline py-5 first:border-t-0 sm:grid-cols-[112px_minmax(0,1fr)] sm:gap-6">
       {/* ux-reviewer vòng 1: ở 375 + Haiku, 4 mục trên 1 hàng bóp "rank 1" còn 30px, xuống dòng và đọc thành "rank 3" →
           hạng không bao giờ ngắt, các mục xuống hàng nguyên khối */}
       <div className="flex flex-row flex-wrap items-baseline gap-x-3 gap-y-1 sm:flex-col sm:gap-1">
@@ -1101,6 +1322,7 @@ function PassageRow({
         {rerank === "haiku" && !row.notReranked ? (
           <span className={TYPE.label}>prompt version {promptVersion(demo, "rerank")}</span>
         ) : null}
+        {moved ? <MovedMark moved={moved} /> : null}
       </div>
       <div className="flex min-w-0 flex-col gap-2">
         <span className={TYPE.label}>
@@ -1111,6 +1333,26 @@ function PassageRow({
         <PassageText demo={demo} passage={passage} unit={unit} matcher={matcher} />
       </div>
     </li>
+  );
+}
+
+// Hạng trước rerank + mũi tên (ADR-0041 mục "Mũi tên đổi hạng"): ký hiệu ẩn khỏi trình đọc màn hình, đọc câu đầy đủ
+function MovedMark({ moved }: { moved: { from: number; to: number; arrow: number | null } }) {
+  const arrow = moved.arrow === null ? null : movedText(moved.arrow);
+  return (
+    // ux-reviewer vòng 1 commit 2: cả cụm nowrap tràn cột trái 11–26px, "▲ 14" dính vào chữ đoạn → 2 mảnh, mỗi mảnh
+    // không ngắt, xuống dòng giữa 2 mảnh khi cột hẹp
+    <span className={`${TYPE.mono} inline-flex flex-wrap gap-x-2 text-text-secondary`}>
+      <span className="whitespace-nowrap">{beforeText(moved.from, moved.to)}</span>
+      {arrow ? (
+        <span className="whitespace-nowrap">
+          <span aria-hidden="true" className="font-semibold text-amber-700">
+            {arrow.shown}
+          </span>
+          <span className="sr-only">, {arrow.spoken}</span>
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -2119,7 +2361,7 @@ function EmbeddingBlock({ demo, way }: { demo: DemoFile; way: Way }) {
                       return (
                         <li
                           key={neighbour.chunk}
-                          className="grid grid-cols-1 gap-3 border-t border-border-hairline py-5 first:border-t-0 sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-6"
+                          className="grid grid-cols-1 gap-3 border-t border-border-hairline py-5 first:border-t-0 sm:grid-cols-[112px_minmax(0,1fr)] sm:gap-6"
                         >
                           <div className="flex flex-row flex-wrap items-baseline gap-x-3 gap-y-1 sm:flex-col sm:gap-1">
                             <span className={`${TYPE.mono} whitespace-nowrap font-semibold text-text-primary`}>
@@ -2518,7 +2760,8 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           id: "top-n",
           term: "Top-N",
           // copy-reviewer vòng 2: khớp `rerankBlockSize` + Method khối 04 — nhóm hoà ở mốc N được rerank cả nhóm
-          plain: `How many passages at the top of the retrieval list a reranker rescores: ${TOP_N_DEFAULT} (a design choice), plus any passages tied with the ${TOP_N_DEFAULT}th. Passages below them keep their order and are marked “not reranked”; with only the top ${K} shown, none appears on this page.`,
+          // RAG PR 4a commit 2: N là thanh kéo của khối 08 → K > N thì đoạn "not reranked" hiện được
+          plain: `How many passages at the top of the retrieval list a reranker rescores: N, set in block ${ragNumber("post")} (${TOP_N_SLIDER.start} by default, a design choice), plus any passages tied with the Nth. Passages below them keep their order and score and are marked “not reranked”.`,
         },
         {
           id: "cross-encoder",
@@ -2546,12 +2789,12 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "answer-rank",
           term: "Correct answer rank",
-          plain: `The rank of the best-ranked correct passage in the full ranked list, before the top-${K} cut. When the answer needs 2 content units, it is the rank of the one found later.`,
+          plain: `The rank of the best-ranked correct passage in the full ranked list, before the top-K cut. When the answer needs 2 content units, it is the rank of the one found later. Block ${ragNumber("passages")} gives it after retrieval, block ${ragNumber("post")} on the final list.`,
         },
         {
           id: "top-k",
           term: "Top-K",
-          plain: `How many passages the page shows: the first ${K} (a design choice). Passages tied with the ${K}th are shown too, marked “tied across the cut”.`,
+          plain: `How many passages a list shows: the first K, set in block ${ragNumber("post")} (${K_DEFAULT} by default, a design choice). Passages tied with the Kth are shown too, marked “tied across the cut”.`,
         },
         // RAG PR 3b commit 3
         { id: "matched-word", term: MATCH_NAME, plain: MATCH_TERM },
