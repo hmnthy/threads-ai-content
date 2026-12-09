@@ -27,6 +27,9 @@ const out = cases.map((c) => {
   if (c.fn === "cosineSpread") return page.cosineSpread(demoFile.parseDemoFile(c.demo), c.way);
   if (c.fn === "cosinePairs") return page.cosinePairs(demoFile.parseDemoFile(c.demo), c.way);
   if (c.fn === "pendingOf") return page.pendingOf(demoFile.parseDemoFile(c.demo));
+  if (["topicOptions", "monthOptions", "monthsSentence"].includes(c.fn)) {
+    return page[c.fn](demoFile.parseDemoFile(c.demo));
+  }
   if (c.const !== undefined) return page[c.const];
   if (c.fn === "contextCopy") {
     const copy = page.contextCopy(c.args[0]);
@@ -1059,3 +1062,296 @@ def test_match_legend_says_what_was_matched_and_why_dense_marks_nothing(tmp_path
         "alone."
     )
     assert got[19] == f"{lead}any of the queries searched (block 06).{only}{dense_only}"
+
+
+# ---- RAG PR 4a commit 1: lọc metadata + trộn weighted / DBSF ----
+
+
+def _metadata_demo() -> dict[str, Any]:
+    """5 bài: topic A 2 bài, topic B 2 bài (hoà số bài với A → xếp theo tên), Unclustered 1 bài
+    (đứng cuối dù không ít nhất theo tên); 3 tháng, đặt lệch thứ tự để thử sắp theo thời gian."""
+    demo = make_demo(["a", "b"])
+    unit = demo["units"][0]
+
+    def make(uid: str, month: str, topic_id: str | None, label: str) -> dict[str, Any]:
+        return {**unit, "id": uid, "month": month, "topic": {"id": topic_id, "label_en": label}}
+
+    demo["units"] = [
+        make("u1", "2026-11", "t_b", "Banking"),
+        make("u2", "2026-10", "t_a", "Admin"),
+        make("u3", "2026-10", None, "Unclustered"),
+        make("u4", "2026-09", "t_b", "Banking"),
+        make("u5", "2026-10", "t_a", "Admin"),
+    ]
+    return demo
+
+
+def test_metadata_options_sort_and_count_content_units(tmp_path: Path) -> None:
+    demo = _metadata_demo()
+    got = call(
+        tmp_path,
+        [
+            {"fn": "topicOptions", "demo": demo},
+            {"fn": "monthOptions", "demo": demo},
+            {"fn": "monthsSentence", "demo": demo},
+            {"fn": "topicKeyOf", "args": [None]},
+            {"fn": "topicIdOf", "args": ["unclustered"]},
+            {"fn": "topicIdOf", "args": ["t_a"]},
+        ],
+    )
+    # cùng 2 bài → theo tên (Admin trước Banking); Unclustered luôn cuối
+    assert got[0] == [
+        {"key": "t_a", "label": "Admin (2)"},
+        {"key": "t_b", "label": "Banking (2)"},
+        {"key": "unclustered", "label": "Unclustered (1)"},
+    ]
+    assert got[1] == [
+        {"key": "2026-09", "label": "Sep 2026 (1)"},
+        {"key": "2026-10", "label": "Oct 2026 (3)"},
+        {"key": "2026-11", "label": "Nov 2026 (1)"},
+    ]
+    assert got[2] == (
+        "The 5 content units were posted in only three months: "
+        "Sep 2026 (1), Oct 2026 (3), and Nov 2026 (1)."
+    )
+    assert got[3:] == ["unclustered", None, "t_a"]
+
+
+def test_metadata_notes_count_what_the_filter_does(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "metadataKeptSentence", "args": [12, 65]},
+            {"fn": "straddleSentence", "args": [17, 65, "recursive_500"]},
+            {"fn": "straddleSentence", "args": [1, 63, "post"]},
+            {"fn": "straddleSentence", "args": [0, 63, "post"]},
+            {"fn": "metadataSource", "args": ["2026-11-27T11:30:40.273708+00:00"]},
+            {"fn": "metadataSource", "args": [None]},
+            {"fn": "metadataActive", "args": [{"topics": [], "months": [], "parts": []}]},
+            {"fn": "metadataActive", "args": [{"topics": [None], "months": [], "parts": []}]},
+        ],
+    )
+    assert got[0] == "The filter keeps 12 of the 65 passages and removes 53."
+    assert got[1] == (
+        "17 passages of the 65 in Recursive 500 span the opening post and a follow-up post, "
+        "so they match both parts."
+    )
+    assert got[2] == (
+        "1 passage of the 63 in One per post spans the opening post and a follow-up post, "
+        "so it matches both parts."
+    )
+    assert got[3] == "No passage of One per post spans two parts of a thread."
+    assert got[4] == (
+        "The number in brackets counts content units. Topics are those of the topic run of "
+        "Nov 27, 2026, recorded when the demo file was built."
+    )
+    assert got[5].endswith("Topics are those recorded when the demo file was built.")
+    # chọn "Unclustered" (id null) vẫn là một lựa chọn: bộ lọc đang bật
+    assert got[6:] == [False, True]
+
+
+def test_empty_list_names_the_metadata_filter_not_bm25(tmp_path: Path) -> None:
+    # Lọc metadata loại hết đoạn → bước làm rỗng là bộ lọc (Luật chung 6); câu cũ đổ cho BM25 là sai
+    got = call(
+        tmp_path,
+        [
+            {"fn": "emptyListSentence", "args": ["question", "metadata"]},
+            {"fn": "emptyListSentence", "args": ["question", "bm25"]},
+            {"fn": "emptyListSentence", "args": ["question"]},
+            {"fn": "typedPassagesAnswer", "args": ["xin chào", 0, "metadata"]},
+            {"fn": "typedPassagesAnswer", "args": ["xin chào", 0, "bm25"]},
+        ],
+    )
+    assert got[0].startswith("No passages left after: metadata filter.")
+    assert "BM25" not in got[0]
+    bm25_empty = "No passage shares a word with the question, so BM25 returns nothing."
+    assert got[1] == got[2] == bm25_empty
+    assert got[3].startswith("No passages left after: metadata filter.")
+    assert got[4].startswith("No passage shares a word with your question")
+
+
+def test_answer_sentence_without_answer_and_empty_list(tmp_path: Path) -> None:
+    # ADR-0041 "Hạng của đáp án" mục 1: câu không có đáp án + danh sách rỗng là kết quả đúng;
+    # câu cũ "the top passage is only the closest match" sai khi không còn đoạn nào
+    q10 = _question("none", number=10)
+    got = call(
+        tmp_path,
+        [
+            {"fn": "answerSentence", "args": [q10, None, 10, "question", True]},
+            {"fn": "answerSentence", "args": [q10, None, 10, "question", False]},
+        ],
+    )
+    assert got[0] == (
+        "No content unit answers Q10, and no passage is left in the list: "
+        "for this question, an empty list is the right result."
+    )
+    assert "closest match" in got[1]
+
+
+def test_ranked_note_with_metadata_filter_drops_every_passage(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "rankedNote", "args": ["bm25", "question", True]},
+            {"fn": "rankedNote", "args": ["dense", "question", True]},
+            {"fn": "rankedNote", "args": ["hybrid", "question", True]},
+            {"fn": "rankedNote", "args": ["dense", "question", False]},
+        ],
+    )
+    assert got == [
+        "BM25 ranks only passages the metadata filter keeps, and leaves out those that share "
+        "no word with the question.",
+        "Dense similarity ranks every passage the metadata filter keeps.",
+        "Hybrid ranks every passage the metadata filter keeps: the dense list holds them all, "
+        "and BM25 lifts those that share a word with the question.",
+        "Dense similarity ranks every passage.",
+    ]
+
+
+def test_score_label_follows_the_fusion_method(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "scoreName", "args": ["hybrid", "none", False, None, "rrf"]},
+            {"fn": "scoreName", "args": ["hybrid", "none", False, None, "weighted"]},
+            {"fn": "scoreName", "args": ["hybrid", "none", False, None, "dbsf"]},
+            # một bộ tìm: không có bước trộn, cách trộn không đổi nhãn
+            {"fn": "scoreName", "args": ["bm25", "none", False, None, "dbsf"]},
+            # đuôi "not reranked" sau Hybrid weighted giữ điểm trộn
+            {"fn": "scoreName", "args": ["hybrid", "cross_encoder", True, None, "weighted"]},
+            {"fn": "scoreName", "args": ["hybrid", "cross_encoder", False, None, "weighted"]},
+        ],
+    )
+    assert got == [
+        "RRF score",
+        "weighted fusion score",
+        "DBSF score",
+        "BM25 score",
+        "weighted fusion score",
+        "cross-encoder logit",
+    ]
+
+
+def test_alpha_slider_matches_the_engine_default(tmp_path: Path) -> None:
+    # Hợp đồng UI-0041-step-order: α 0–1 bước 0,05, mặc định 0,5 — trang và engine một mặc định
+    got = call(
+        tmp_path,
+        [
+            {"const": "ALPHA_SLIDER"},
+            {"fn": "fusionNote", "args": ["weighted"]},
+            {"fn": "fusionNote", "args": ["rrf"]},
+        ],
+    )
+    assert got[0] == {"min": 0, "max": 100, "step": 5, "start": 50}
+    assert "α = 0.5" in got[1]
+    assert got[2].startswith("Default: RRF")
+
+
+def test_filtered_sentences_do_not_claim_every_passage(tmp_path: Path) -> None:
+    # Review vòng 1 (lỗi chặn): có lọc, BM25 chỉ xếp đoạn bộ lọc giữ — đoạn bị lọc vẫn có thể có
+    # từ chung (đo: Q2 + topic_37, không lọc BM25 xếp 53 đoạn)
+    got = call(
+        tmp_path,
+        [
+            {"fn": "emptyListSentence", "args": ["question", "bm25", True]},
+            {"fn": "typedPassagesAnswer", "args": ["xin chào", 3, None, True]},
+            {"fn": "typedPassagesAnswer", "args": ["xin chào", 1, None, True]},
+            {"fn": "typedPassagesAnswer", "args": ["xin chào", 0, "bm25", True]},
+            {"fn": "typedPassagesAnswer", "args": ["xin chào", 3, None, False]},
+        ],
+    )
+    assert got[0] == (
+        "No passage the metadata filter keeps shares a word with the question, "
+        "so BM25 returns nothing."
+    )
+    assert got[1].startswith(
+        "BM25 ranks the 3 passages, among those the metadata filter keeps, "
+        "that share a word with your question."
+    )
+    assert got[2].startswith(
+        "BM25 ranks the 1 passage, among those the metadata filter keeps, "
+        "that shares a word with your question."
+    )
+    assert got[3].startswith(
+        "No passage the metadata filter keeps shares a word with your question"
+    )
+    assert got[4].startswith("BM25 ranks the 3 passages that share a word with your question.")
+
+
+def test_hybrid_sentences_follow_the_alpha_ends(tmp_path: Path) -> None:
+    # Review vòng 1 (lỗi chặn): weighted α = 1 → BM25 nhân 0; α = 0 → dense nhân 0. Vị trí 5 và 95
+    # (gần đầu mút) vẫn dùng câu thường; DBSF / RRF không có α
+    def note(fusion: str, alpha: int) -> dict[str, Any]:
+        return {
+            "fn": "rankedNote",
+            "args": ["hybrid", "question", False, {"fusion": fusion, "alpha": alpha}],
+        }
+
+    def legend(alpha: int) -> dict[str, Any]:
+        setting = {"fusion": "weighted", "alpha": alpha}
+        return {"fn": "matchLegend", "args": ["hybrid", "question", False, True, False, setting]}
+
+    got = call(
+        tmp_path,
+        [
+            note("weighted", 100),
+            note("weighted", 0),
+            note("weighted", 95),
+            note("weighted", 5),
+            note("dbsf", 0),
+            note("rrf", 100),
+            legend(0),
+            legend(5),
+            legend(100),
+        ],
+    )
+    lifts = (
+        "Hybrid ranks every passage: the dense list holds them all, "
+        "and BM25 lifts those that share a word with the question."
+    )
+    assert got[0] == (
+        "Hybrid ranks every passage: with α = 1, only the dense scores count, "
+        "so BM25 changes nothing."
+    )
+    assert got[1] == (
+        "Hybrid ranks every passage: with α = 0, only the BM25 scores count, "
+        "so passages that share no word with the question tie at the bottom."
+    )
+    assert got[2] == got[3] == got[4] == got[5] == lifts
+    assert got[6].endswith(
+        "A passage with no marked word shares no word with the question: "
+        "with α = 0 it scores 0, tied with every such passage."
+    )
+    assert "dense similarity alone" not in got[6]
+    assert got[7].endswith("A passage with no marked word was found by dense similarity alone.")
+    assert got[8].endswith("A passage with no marked word was found by dense similarity alone.")
+
+
+def test_alpha_zero_sentences_name_the_fused_score_when_reranked(tmp_path: Path) -> None:
+    # Review vòng 2 (lỗi chặn, code + copy reviewer): α = 0 + rerank → đoạn điểm trộn 0 vẫn
+    # được rerank, hiện điểm reranker và hạng riêng (đo: Q6, whole, cross-encoder: hạng 3, 5, 8,
+    # 9, 10). Câu phải nói "trước rerank"
+    def setting(rerank: str) -> dict[str, Any]:
+        return {"fusion": "weighted", "alpha": 0, "rerank": rerank}
+
+    got = call(
+        tmp_path,
+        [
+            {"fn": "rankedNote", "args": ["hybrid", "question", False, setting(r)]}
+            for r in ("none", "cross_encoder", "haiku")
+        ]
+        + [
+            {"fn": "matchLegend", "args": ["hybrid", "question", False, True, False, setting(r)]}
+            for r in ("none", "cross_encoder", "haiku")
+        ],
+    )
+    assert got[0].endswith("tie at the bottom.")
+    for note in got[1:3]:
+        assert note.endswith("tie at the bottom, before reranking.")
+    assert got[3].endswith("with α = 0 it scores 0, tied with every such passage.")
+    for legend in got[4:6]:
+        assert legend.endswith(
+            "shares no word with the question: with α = 0 its fused score, before reranking, "
+            "is 0, tied with every such passage."
+        )
+        assert "it scores 0" not in legend

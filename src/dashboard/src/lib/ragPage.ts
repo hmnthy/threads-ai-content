@@ -6,8 +6,11 @@ import type { DemoFile, Question, Way } from "./ragDemo/demoFile.ts";
 import type { Outcome } from "./ragDemo/answer.ts";
 import { BM25_SLIDERS } from "./ragDemo/bm25.ts";
 import { cosineOf } from "./ragDemo/filters.ts";
+import type { MetadataSelection, ThreadPart } from "./ragDemo/filters.ts";
+import type { StepCode } from "./ragDemo/pipeline.ts";
 import type { Rerank } from "./ragDemo/rerank.ts";
-import type { Retriever, RetrievalStatus, Transform } from "./ragDemo/retrieve.ts";
+import { DEFAULT_RETRIEVAL } from "./ragDemo/retrieve.ts";
+import type { Fusion, Retriever, RetrievalStatus, Transform } from "./ragDemo/retrieve.ts";
 
 // Một nguồn cho dải mục lục đầu trang và nhãn trên tiêu đề mỗi khối (như `topicSections.ts`)
 // Thy 2026-11-12 (phương án A): thêm khối Loading đứng đầu — bước đầu của pipeline trong repo mẫu (Loader)
@@ -112,8 +115,9 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     optional: false,
     status: "on-page",
     block: "passages",
-    // RAG PR 3b commit 3: từ khớp của BM25 được tô trong danh sách kết quả (ADR-0037 D4)
-    what: "Finds candidate passages with BM25, dense similarity or both fused with RRF, and marks the words BM25 matched in each ranked passage. Two other fusion methods (weighted, DBSF) come in a later version.",
+    // RAG PR 3b commit 3: từ khớp của BM25 được tô trong danh sách kết quả (ADR-0037 D4). RAG PR 4a commit 1: lọc
+    // metadata (chạy trước bước tìm, Thy chọn đặt trong khối này 2026-12-09) + trộn weighted / DBSF
+    what: "Finds candidate passages with BM25, dense similarity or both fused (by rank with RRF, or by score with weighted fusion or DBSF), after an optional filter on topic, month and part of the thread, and marks the words BM25 matched in each ranked passage.",
   },
   {
     number: 9,
@@ -392,16 +396,58 @@ export function searchedText(searched: Searched): string {
   return "the question";
 }
 
-// Câu dưới khối kết quả khi BM25 không trả đoạn nào
-export function emptyListSentence(searched: Searched): string {
-  return `No passage shares a word with ${searchedText(searched)}, so BM25 returns nothing.`;
+// Câu dưới khối kết quả khi danh sách rỗng. `emptyAfter` = bước đầu tiên làm rỗng (Luật chung 6): RAG PR 4a — lọc
+// metadata loại hết đoạn thì nói đúng bước đó (hợp đồng UI-0041-step-order: "no passages left after: …"), không đổ cho BM25
+// `filtered` (review vòng 1, lỗi chặn): lọc còn giữ đoạn nhưng BM25 rỗng → chỉ các đoạn bộ lọc GIỮ không có từ chung;
+// đoạn bị lọc vẫn có thể có (đo: Q2 + topic_37, không lọc BM25 xếp 53 đoạn)
+export function emptyListSentence(
+  searched: Searched,
+  emptyAfter: StepCode | null = null,
+  filtered: boolean = false,
+): string {
+  if (emptyAfter === "metadata") {
+    return "No passages left after: metadata filter. No passage matches every field you set; add values or clear a field.";
+  }
+  const which = filtered ? "No passage the metadata filter keeps" : "No passage";
+  return `${which} shares a word with ${searchedText(searched)}, so BM25 returns nothing.`;
 }
 
-export function rankedNote(ranker: Retriever, searched: Searched = "question"): string {
+// Trọng số thật của 2 danh sách trong Hybrid (review vòng 1, lỗi chặn): weighted ở 2 đầu thanh kéo α bỏ hẳn một danh
+// sách (α = 1 → BM25 nhân 0; α = 0 → dense nhân 0), nên câu "BM25 nâng…" / "dense tìm thấy…" phải theo trọng số
+// `rerank`: review vòng 2 (lỗi chặn) — câu α = 0 "điểm 0, hoà nhau, ở cuối" chỉ đúng với điểm trộn; có rerank thì
+// đoạn điểm trộn 0 vẫn lọt khối rerank và hiện điểm reranker, hạng riêng (đo: 410 / 980 ô cross-encoder)
+export type FusionSetting = { fusion: Fusion; alpha: number; rerank?: Rerank };
+export const RRF_SETTING: FusionSetting = { fusion: "rrf", alpha: DEFAULT_RETRIEVAL.alpha };
+const reranked = (setting: FusionSetting): boolean => (setting.rerank ?? "none") !== "none";
+export function fusionCounts(setting: FusionSetting): { bm25: boolean; dense: boolean } {
+  if (setting.fusion !== "weighted") return { bm25: true, dense: true };
+  return { bm25: setting.alpha < 100, dense: setting.alpha > 0 };
+}
+
+// `filtered` (RAG PR 4a): lọc metadata đang bỏ bớt đoạn → "every passage" chỉ còn đúng với đoạn bộ lọc giữ lại (audit
+// PR 2a đã báo trước: câu này sẽ sai khi có bước lọc). Hybrid: BM25 "nâng" đoạn có từ chung — đúng cả với weighted / DBSF,
+// nơi đoạn điểm 0 vẫn nhận phần BM25 nhỏ nhất (DBSF: khác 0), nên không viết "adds to"
+export function rankedNote(
+  ranker: Retriever,
+  searched: Searched = "question",
+  filtered: boolean = false,
+  setting: FusionSetting = RRF_SETTING,
+): string {
   const what = searchedText(searched);
-  if (ranker === "bm25") return `BM25 leaves out passages that share no word with ${what}.`;
-  if (ranker === "dense") return "Dense similarity ranks every passage.";
-  return `Hybrid ranks every passage: the dense list holds them all, and BM25 adds to those that share a word with ${what}.`;
+  const kept = filtered ? " the metadata filter keeps" : "";
+  if (ranker === "bm25") {
+    return filtered
+      ? `BM25 ranks only passages the metadata filter keeps, and leaves out those that share no word with ${what}.`
+      : `BM25 leaves out passages that share no word with ${what}.`;
+  }
+  if (ranker === "dense") return `Dense similarity ranks every passage${kept}.`;
+  const counts = fusionCounts(setting);
+  if (!counts.bm25) return `Hybrid ranks every passage${kept}: with α = 1, only the dense scores count, so BM25 changes nothing.`;
+  if (!counts.dense) {
+    const after = reranked(setting) ? ", before reranking" : "";
+    return `Hybrid ranks every passage${kept}: with α = 0, only the BM25 scores count, so passages that share no word with ${what} tie at the bottom${after}.`;
+  }
+  return `Hybrid ranks every passage${kept}: the dense list holds them all, and BM25 lifts those that share a word with ${what}.`;
 }
 
 // Method "Embedding" của khối 04 theo file đang đọc. Code-reviewer PR 3a commit 2 (lỗi chặn, lần 3 của cùng lỗi):
@@ -550,6 +596,142 @@ export const RETRIEVERS_SHOWN: Record<Retriever, string> = {
   hybrid: "Hybrid (both, fused)",
 };
 
+// ---- Trộn BM25 + dense (RAG PR 4a commit 1; ADR-0041 bảng từng bước, hàng "Trộn RRF / weighted / DBSF") ----
+// Chỉ hiện khi Hybrid (một bộ tìm thì bỏ qua bước trộn). Nhãn nút nói trộn theo hạng hay theo điểm — khác biệt chính
+export const FUSIONS_SHOWN: Record<Fusion, string> = {
+  rrf: "RRF (by rank)",
+  weighted: "Weighted (by score)",
+  dbsf: "DBSF (by score)",
+};
+
+// Thanh kéo α (ADR-0041 Luật chung 5 + hợp đồng UI-0041-step-order: 0–1 bước 0,05, mặc định 0,5 — lựa chọn thiết kế:
+// trọng số bằng nhau). Giá trị = vị trí nguyên / 100 như k1 / b
+export const ALPHA_SLIDER = { min: 0, max: 100, step: 5, start: DEFAULT_RETRIEVAL.alpha } as const;
+export const ALPHA_LABEL = "α: weight of the dense list (BM25 gets 1 − α)";
+
+export function fusionNote(fusion: Fusion): string {
+  if (fusion === "rrf") {
+    return "Default: RRF, which uses only each passage’s rank in the two lists. Weighted and DBSF rescale the two lists’ scores instead, then add them.";
+  }
+  if (fusion === "weighted") {
+    return `Each list’s scores are rescaled to 0–1, then added with weights α and 1 − α. The default α = ${sliderNumber(ALPHA_SLIDER.start)} weighs both lists equally (a design choice).`;
+  }
+  return "Each list’s scores are rescaled by their own mean and spread, then added with equal weight.";
+}
+
+// Số đo 2026-12-09 (script `data/rag_demo/measure/fusion_grid.mjs` ở thư mục chính, file demo định dạng 3 sha256
+// 2b7c46f4e064): Hybrid, không biến đổi, câu ngữ cảnh tắt, chưa rerank, không lọc, k1 1,2 / b 0,75, α 0,5; 10 câu × 7
+// cách chia = 70 ô, 63 ô có đáp án (câu 10 không có). So với RRF, hạng đáp án (giữa khoảng hạng) đổi ở 16 / 63 ô với
+// weighted, 16 / 63 với DBSF, xa nhất 5 bậc cả hai; thứ tự 5 đoạn đầu đổi ở 53 / 70 (weighted) và 56 / 70 (DBSF)
+export const FUSION_LIMITS = [
+  "The fusion methods were compared on Dec 9, 2026 with every other setting at its default (no rewrite, context sentence off, no reranking, no filter, α = 0.5), over the 10 questions and 7 chunking methods (70 cases).",
+  "Against RRF, the correct answer moved in 16 of the 63 cases that have one, with weighted fusion and with DBSF alike, by at most 5 ranks; the order of the first 5 passages changed in 53 (weighted) and 56 (DBSF) of the 70 cases.",
+] as const;
+
+// ---- Lọc metadata (RAG PR 4a commit 1; ADR-0041 bảng từng bước, hàng "Lọc metadata"; hợp đồng UI-0041-metadata-filter) ----
+// Thy chọn 2026-12-09: lựa chọn đầu tiên của khối 07, trước bộ chọn Retrieval (đúng thứ tự chạy: lọc → tìm)
+
+// Khoá nút của topic: `topic.id`, "Unclustered" (id null) dùng khoá riêng vì nút cần khoá chuỗi
+export const UNCLUSTERED_KEY = "unclustered";
+
+export type MetadataOption = { key: string; label: string };
+
+// Tháng "YYYY-MM" → "Oct 2026" (một kiểu cho mọi khối của trang)
+export function monthText(month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, m - 1, 1)).toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+// Nút topic: tên tiếng Anh + số content unit (N1: số đi kèm nghĩa — câu ghi chú định nghĩa số trong ngoặc); nhiều bài
+// trước, cùng số theo tên; "Unclustered" luôn cuối (không phải một chủ đề)
+export function topicOptions(demo: DemoFile): MetadataOption[] {
+  const counts = new Map<string, { label: string; n: number }>();
+  for (const unit of demo.units) {
+    const key = unit.topic.id ?? UNCLUSTERED_KEY;
+    const entry = counts.get(key) ?? { label: unit.topic.id === null ? "Unclustered" : unit.topic.label_en, n: 0 };
+    entry.n += 1;
+    counts.set(key, entry);
+  }
+  return [...counts.entries()]
+    .sort(([ka, a], [kb, b]) => {
+      if ((ka === UNCLUSTERED_KEY) !== (kb === UNCLUSTERED_KEY)) return ka === UNCLUSTERED_KEY ? 1 : -1;
+      return b.n - a.n || a.label.localeCompare(b.label, "en");
+    })
+    .map(([key, { label, n }]) => ({ key, label: `${label} (${n})` }));
+}
+
+// Nút tháng: theo thời gian, kèm số content unit
+export function monthOptions(demo: DemoFile): MetadataOption[] {
+  const months = [...new Set(demo.units.map((unit) => unit.month))].sort();
+  return months.map((month) => ({
+    key: month,
+    label: `${monthText(month)} (${demo.units.filter((unit) => unit.month === month).length})`,
+  }));
+}
+
+export const PARTS_SHOWN: Record<ThreadPart, string> = {
+  opening: "Opening post",
+  continuation: "Follow-up posts",
+};
+
+export const METADATA_FIELDS = {
+  topics: "Topic",
+  months: "Month of the opening post (Paris time)",
+  parts: "Part of the thread",
+} as const;
+
+// Khoá nút topic → giá trị của engine (null = Unclustered) và ngược lại
+export function topicKeyOf(id: string | null): string {
+  return id ?? UNCLUSTERED_KEY;
+}
+export function topicIdOf(key: string): string | null {
+  return key === UNCLUSTERED_KEY ? null : key;
+}
+
+export function metadataActive(selection: MetadataSelection): boolean {
+  return selection.topics.length + selection.months.length + selection.parts.length > 0;
+}
+
+// Ghi chú dưới bộ lọc (mỗi mục ≤ 2 câu, gạch đầu dòng): luật OR / AND; nghĩa số trong ngoặc + mốc ảnh chụp topic (hợp
+// đồng: "ghi mốc của ảnh chụp topic"); số đoạn vắt qua 2 phần ở cách chia đang chọn (hợp đồng: "ghi số chunk vắt qua 2
+// phần") — `straddleSentence`
+export const METADATA_RULES =
+  "Nothing selected means no filter. Within a field, any selected value matches; across fields, a passage must match every field you set.";
+
+export function metadataSource(clusterRunAt: string | null): string {
+  const snapshot =
+    clusterRunAt === null
+      ? "Topics are those recorded when the demo file was built."
+      : `Topics are those of the topic run of ${dateOnly(clusterRunAt)}, recorded when the demo file was built.`;
+  return `The number in brackets counts content units. ${snapshot}`;
+}
+
+function dateOnly(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Europe/Paris" });
+}
+
+// Nói thật (hợp đồng): tập bài chỉ có vài tháng — số tháng + số bài mỗi tháng đọc từ file, không viết cứng
+export function monthsSentence(demo: DemoFile): string {
+  const months = monthOptions(demo);
+  const words = ["no", "one", "two", "three", "four", "five", "six"];
+  const n = months.length;
+  const labels = months.map((option) => option.label);
+  const spread = labels.length <= 2 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
+  return `The ${demo.units.length} content units were posted in only ${words[n] ?? String(n)} ${n === 1 ? "month" : "months"}: ${spread}.`;
+}
+
+export function straddleSentence(straddling: number, total: number, way: Way): string {
+  if (straddling === 0) return `No passage of ${WAYS_SHOWN[way].label} spans two parts of a thread.`;
+  const which = straddling === 1 ? "1 passage" : `${straddling.toLocaleString("en-US")} passages`;
+  return `${which} of the ${total.toLocaleString("en-US")} in ${WAYS_SHOWN[way].label} ${straddling === 1 ? "spans" : "span"} the opening post and a follow-up post, so ${straddling === 1 ? "it matches" : "they match"} both parts.`;
+}
+
+// Số đoạn bộ lọc giữ (bước lọc hiện số đoạn bị bỏ — hợp đồng UI-0037-rag-pipeline-page)
+export function metadataKeptSentence(kept: number, total: number): string {
+  const removed = total - kept;
+  return `The filter keeps ${kept.toLocaleString("en-US")} of the ${total.toLocaleString("en-US")} passages and removes ${removed.toLocaleString("en-US")}.`;
+}
+
 // Thanh kéo k1 / b của BM25 (RAG PR 3b, ADR-0038 D2, hợp đồng `UI-0038-bm25-controls`: mỗi thanh có nghĩa bằng lời
 // thường + mặc định + nguồn, một câu nói tác động). Số hiện = vị trí nguyên / 100: phép chia làm tròn đúng nên chuỗi
 // ngắn nhất của JS ra đúng số thập phân ("1.2", "0.75", "0.05"), không cần toFixed
@@ -614,6 +796,7 @@ export function scoreName(
   rerank: Rerank,
   notReranked: boolean,
   mergedQueries: number | null = null,
+  fusion: Fusion = "rrf", // RAG PR 4a: điểm Hybrid là điểm của cách trộn đang chọn, không luôn là RRF
 ): string {
   if (rerank === "cross_encoder" && !notReranked) return "cross-encoder logit";
   if (rerank === "haiku" && !notReranked) return "Claude Haiku 5.5 score, 0–3";
@@ -621,6 +804,8 @@ export function scoreName(
     `${name}, merged over ${mergedQueries} ${mergedQueries === 1 ? "query" : "queries"} (RRF)`;
   if (retriever === "bm25") return mergedQueries === null ? "BM25 score" : merged("BM25");
   if (retriever === "dense") return mergedQueries === null ? "cosine similarity" : merged("cosine");
+  if (fusion === "weighted") return "weighted fusion score";
+  if (fusion === "dbsf") return "DBSF score";
   return "RRF score";
 }
 
@@ -712,6 +897,7 @@ export function matchLegend(
   folded: boolean,
   unmarkedRow: boolean,
   context: boolean,
+  setting: FusionSetting = RRF_SETTING, // review vòng 1: weighted α = 0 → dense không góp gì
 ): string {
   if (ranker === "dense") {
     return "not marked with Dense: it compares whole texts by meaning, as vectors, so no single word explains a score.";
@@ -727,9 +913,12 @@ export function matchLegend(
   // Khi chú giải đã tách "đoạn" và "câu ngữ cảnh", câu về dense phải nói cả 2 chỗ: dòng chỉ có từ tô trong câu ngữ
   // cảnh là dòng BM25 CÓ tìm thấy (`unmarkedRow` đã tính cả câu ngữ cảnh) — copy-reviewer vòng 2 bắt 2026-12-08.
   const nowhere = context ? "no marked word, in its own text or in its context sentence," : "no marked word";
-  return ranker === "hybrid" && unmarkedRow
+  if (ranker !== "hybrid" || !unmarkedRow) return base;
+  return fusionCounts(setting).dense
     ? `${base} A passage with ${nowhere} was found by dense similarity alone.`
-    : base;
+    : reranked(setting)
+      ? `${base} A passage with ${nowhere} shares no word with ${what}: with α = 0 its fused score, before reranking, is 0, tied with every such passage.`
+      : `${base} A passage with ${nowhere} shares no word with ${what}: with α = 0 it scores 0, tied with every such passage.`;
 }
 
 // Câu thêm vào Method "BM25" của khối kết quả, dòng Limits, và mục thuật ngữ. Limits: trang chỉ tô từ khớp, không hiện
@@ -840,8 +1029,13 @@ export function answerSentence(
   gold: { main: Outcome } | null,
   k: number,
   searched: Searched = "question",
+  listEmpty: boolean = false, // RAG PR 4a: lọc có thể làm rỗng danh sách — với câu không có đáp án, đó là kết quả đúng
 ): string {
   if (gold === null) {
+    // ADR-0041 "Hạng của đáp án" mục 1: bộ lọc làm rỗng danh sách là đúng khi không bài nào trả lời
+    if (listEmpty) {
+      return `No content unit answers Q${question.number}, and no passage is left in the list: for this question, an empty list is the right result.`;
+    }
     return `No content unit answers Q${question.number}, so there is no correct passage to rank. The list shows what retrieval returns anyway: the top passage is only the closest match.`;
   }
   const lead = question.rule === "both" ? "The answer needs 2 content units; the later one to appear" : "The correct answer";
@@ -919,11 +1113,20 @@ export function typedTransformAnswer(text: string): string {
 }
 
 // Câu trả lời khối 07 khi đang ở câu tự gõ: số đoạn BM25 xếp hạng, không phán quyết
-export function typedPassagesAnswer(text: string, ranked: number): string {
+// `emptyAfter` (RAG PR 4a): lọc metadata làm rỗng thì câu nói đúng bước đó, không đổ cho BM25
+// `filtered` (review vòng 1, lỗi chặn): có lọc thì BM25 chỉ xếp đoạn bộ lọc giữ, không phải MỌI đoạn có từ chung
+export function typedPassagesAnswer(
+  text: string,
+  ranked: number,
+  emptyAfter: StepCode | null = null,
+  filtered: boolean = false,
+): string {
   if (text === "") return `Type a question in block ${ragNumber("question")} to see what BM25 returns.`;
   const verdict = "A typed question has no correct answer fixed in advance, so the page gives no verdict.";
-  if (ranked === 0) return `${emptyListSentence("typed")} ${verdict}`;
-  const passages = ranked === 1 ? "the 1 passage that shares" : `the ${ranked.toLocaleString("en-US")} passages that share`;
+  if (ranked === 0) return `${emptyListSentence("typed", emptyAfter, filtered)} ${verdict}`;
+  const among = filtered ? ", among those the metadata filter keeps," : "";
+  const passages =
+    ranked === 1 ? `the 1 passage${among} that shares` : `the ${ranked.toLocaleString("en-US")} passages${among} that share`;
   return `BM25 ranks ${passages} a word with your question. ${verdict}`;
 }
 

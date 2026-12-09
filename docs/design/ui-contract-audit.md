@@ -511,7 +511,7 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
   | 3 | Embedding | tính sẵn, giải thích trong Method | **xong ở PR 2b**: khối riêng 04 "Embedding" — heatmap cosine 19 × 19 bài (cách "whole") + 5 đoạn gần nhất của 1 đoạn ở cách chia đang chọn (Thy D1); cùng thang màu amber với heatmap giờ đăng `/analytics` |
   | 4 | Vector DB | không có, có chủ đích (ADR-0037 D3: điểm tính sẵn trong 1 file + chỉ mục BM25 trong trình duyệt) | — (bản đồ nói rõ) |
   | 7 | Pre-retrieval | **xong ở RAG PR 3a**: khối riêng 06 (Thy chọn 2026-11-27) — 7 lựa chọn dùng chung state với khối kết quả, liệt kê đúng các câu con bước tìm nhận (tiếng Anh trước, chữ gốc dưới), gộp RRF; dense của câu biến đổi ở file định dạng 3 | ô gõ tự do → PR 3b; `self_query`, `route` của chuẩn không có trong ADR-0037 D7 |
-  | 8 | Retrieval | BM25 / dense / hybrid RRF | weighted / DBSF → PR 4; `parent_document`, `sentence_window`, `multi_hop` không có trong ADR |
+  | 8 | Retrieval | BM25 / dense / hybrid RRF | **xong ở RAG PR 4a commit 1**: weighted / DBSF + thanh kéo α (chỉ khi Hybrid), lọc metadata là lựa chọn đầu của khối 07 (Thy chọn 2026-12-09); `parent_document`, `sentence_window`, `multi_hop` không có trong ADR |
   | 9 | Post-retrieval | rerank cross-encoder / Haiku | trước/sau + mũi tên, lọc gần trùng / Haiku / metadata, MMR → PR 4; nén context, sắp xếp context không có trong ADR |
   | 10–11 | Prompt, Generation | không có, có chủ đích (ADR-0001, ADR-0037 D4: cổng F đóng) | — (bản đồ nói rõ) |
 
@@ -581,8 +581,8 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
 | `UI-0039-chunking-options` | 7 cách chia | **xong ở PR 2b**: công tắc câu ngữ cảnh ở khối Chunking + khối kết quả (cùng một state); ở "No chunking" thay bằng một câu vì sao; khối kết quả hiện "in progress" (Dense) và "in progress — showing BM25 only" (Hybrid) theo ADR-0041 Luật chung 8; điểm dense của đoạn kèm câu ngữ cảnh → PR 3 |
 | `UI-0041-stable-rerank-ties` | rerank top-N = 20 cố định, nhãn "not reranked", keep / drop | thanh kéo N → PR 3 |
 | `UI-0041-step-order` | thứ tự bước đúng (engine), lọc và MMR tắt | khối từng bước, câu về lọc gần trùng, MMR → PR 3 |
-| `UI-0041-metadata-filter` | chưa có | PR 3 |
-| trộn weighted / DBSF (`UI-0041-step-order`) | chỉ RRF | PR 4 |
+| `UI-0041-metadata-filter` | chưa có | **xong ở RAG PR 4a commit 1**: 3 trường chọn nhiều (topic + số bài, tháng + số bài, phần của thread), ghi chú luật OR / AND, mốc ảnh chụp topic, 2 tháng nói thật, số đoạn vắt qua 2 phần, số đoạn bộ lọc giữ / bỏ, "no passages left after: metadata filter" |
+| trộn weighted / DBSF (`UI-0041-step-order`) | chỉ RRF | **xong ở RAG PR 4a commit 1**: bộ chọn cách trộn + α, nhãn điểm theo cách trộn, Method có công thức, Limits có số đo 2026-12-09 |
 | `UI-0040-honest-data-notes` | số cặp ngoài đáp án + mẫu số, ghi chú bản dịch | **xong ở PR 2a**: 2 ví dụ thật (câu 2 · đoạn 55 trả lời một phần, câu 7 · đoạn 52 Haiku chấm nhầm — Claude đọc đủ 43 cặp 2026-11-25 rồi chọn, Thy duyệt chữ; `honestExamples` bỏ ví dụ không còn đúng với file đang chạy); mẫu số đổi thành số cặp ngoài đáp án (đo 2026-11-25: 4.012 trong 4.280) |
 | tô sáng chỗ khớp (ADR-0037 D4) | chưa có | **xong ở PR 3b commit 3** (2026-12-08): từ BM25 khớp được tô trong chữ gốc của đoạn và trong câu ngữ cảnh gốc; chi tiết ở mục PR 3b |
 | bảng thuật ngữ riêng của trang (luật dashboard: thuật ngữ định nghĩa tại chỗ hoặc bảng thuật ngữ) | định nghĩa tại chỗ: RAG + passage ở đầu trang, mỗi phương pháp trong Method | **xong ở PR 2a**: khối 06 "Terms used on this page" (4 nhóm, 17 mục), nhãn Key numbers link `#term-*`; markup chung với khối 06 của `/topics` qua `TermGroups` (`src/dashboard/src/components/TermGlossary.tsx`) |
@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:592#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:774#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1126,3 +1126,71 @@ ar5iv + engine: HyDE tìm đúng `[t.hyde]`, một bài giả, không kèm câu 
 2305.14283 phía trên còn ghi như thể chỉ có RL; ý nguồn của mục này (đầu mục Commit 4) chưa có Raudaschl. **Đề xuất
 luật máy (lỗi bắt lần 2: "closer to" của HyDE, "trains its rewriter" của Ma et al.)**: mọi câu trích `et al\., 20\d\d`
 trong `src/dashboard/src/` có comment ngay trên ghi câu nguyên văn của nguồn + ngày kiểm — Thy chọn khi nào làm.
+
+### `/rag-pipeline` PR 4a — Post-retrieval đủ bước (thẻ Thy duyệt 2026-12-09)
+
+Phạm vi + lý do tách 4a / 4b: `docs/status.md` mục Next 0a. Chữ là bản nháp, Thy duyệt câu cuối.
+
+**Commit 1 — lọc metadata + trộn weighted / DBSF.** Lọc metadata là lựa chọn đầu của khối 07 (Thy chọn 2026-12-09):
+3 trường chọn nhiều (`MultiToggleGroup`), ghi chú luật OR / AND, mốc ảnh chụp topic, 2 tháng nói thật, số đoạn vắt qua 2
+phần, số đoạn bộ lọc giữ / bỏ, nút "Clear the filter". Cách trộn RRF / Weighted / DBSF chỉ khi Hybrid, thanh kéo α chỉ
+khi Weighted; nhãn điểm theo cách trộn; Method có công thức; Limits có số đo 2026-12-09
+(`data/rag_demo/measure/fusion_grid.mjs` ở thư mục chính; 3 reviewer chạy lại, khớp).
+
+**Review vòng 1** (code, copy, ux, consistency-auditor): 5 lỗi chặn, đã sửa — cùng một gốc: lựa chọn mới làm sai câu cũ
+viết với giả định "chỉ có một cách". (1) câu tự gõ + câu danh sách rỗng nói "mọi đoạn có từ chung" khi bộ lọc đang bỏ
+đoạn; (2) Method lọc metadata "không đổi điểm" — sai với điểm trộn (RRF tính hạng, weighted / DBSF chuẩn hoá trên đoạn
+còn lại); (3) câu Hybrid "BM25 lifts…" sai ở α = 1, chú giải "found by dense similarity alone" sai ở α = 0
+(`fusionCounts`); (4) Method khối 06 + thuật ngữ "merge" nói "như Hybrid" — Hybrid giờ có 3 cách trộn; (5) dòng công
+thức weighted "m(x) = … · α: the slider" đọc thành m nhân α → tách dòng.
+
+**NIT vòng 1 (không sửa trong commit này, Thy xem):**
+- *Chữ*: "the correct answer moved in 16…" — 2 / 16 ô chỉ là khoảng hạng co lại → "its rank changed"; Method lọc
+  metadata "whose content unit matches" sai với trường "Part of the thread" (so theo đoạn); câu mục đích khối 07 "which
+  content units are searched" → "which passages"; bản đồ bước 8 một câu 3 ý, lọc kể sau dù chạy trước, DBSF chưa viết
+  đầy đủ; gạch đầu dòng tháng + vắt 2 phần dồn 2 ý, hai số 17 đứng sát nhau → tách 2 gạch; "brackets" (Anh-Anh) +
+  "topic run" (landing gọi "clustering run") + có ghi "named by Claude" không (**Thy quyết**); "Nothing selected" mơ hồ
+  cả bộ lọc hay từng trường; nhãn "Metadata filter" nên kể 3 trường; tiêu đề Method "Hybrid (reciprocal rank fusion,
+  RRF)" → "Reciprocal rank fusion (RRF)"; "counting BM25 scores of 0" khó hiểu và sai khi có gộp câu con (điểm vào là
+  RRF đã gộp); câu DBSF "một điểm cực trị kéo giãn min-max…" chỉ đúng khi n > 36 (đo: 122 / 140 danh sách mặc định có
+  6σ lớn hơn khoảng min–max) — **Thy quyết** bỏ hay giữ kèm điều kiện; `fusionNote` thiếu câu tác động như ghi chú k1 /
+  b; `FUSION_LIMITS` dồn số, "cases" chưa định nghĩa, nên thêm %; câu Q10 rỗng hơi dài và mâu thuẫn với câu dưới "add
+  values or clear a field"; mục thuật ngữ cho Weighted / DBSF (commit 4).
+- *Trình bày*: đoạn có URL dài tràn 27px ở 375 (có từ trước, `overflow-wrap:anywhere` cho cột chữ của dòng đoạn);
+  "Correct answer rank —" khi bộ lọc loại đáp án vẫn mang ghi chú "Rank of the best-ranked passage…" (`goldRankNote`
+  thiếu nhánh `filtered`); câu trả lời khi bộ lọc làm rỗng chỉ nói "removed by the metadata filter", câu "No passages
+  left after" cách ~1000px ở 375; số "(3)" rơi một mình xuống dòng trong nút topic ở 375 (dùng ` `); bấm "Clear
+  the filter" / "Reset to α" thì nút biến mất, focus rơi về `body` (như reset k1 / b); ghi chú "Passages ranked 0" vẫn
+  tả Hybrid; `FusionControls` vẫn hiện khi Hybrid rơi về BM25 (chỉ file định dạng 2). **Thy quyết**: nhãn trường con
+  13px to hơn nhãn nhóm 12px (cùng mẫu `RangeSlider` — đổi cả hai ở PR riêng?); bộ lọc đẩy câu trả lời khối 07 xuống
+  thêm ~650px ở 375.
+- *Test*: chưa có test nối state → engine (bỏ `fusion` / `alpha` / `metadata` khỏi config hay `fusion` khỏi
+  `PassageRow` thì test vẫn xanh) — đề xuất tách hàm dựng config vào `ragPage.ts` rồi test.
+- *Máy đo*: `ux-shots` không bắt chữ tràn ở trạng thái tương tác; nút "Insight" của Next dev overlay lọt vào ảnh.
+- *Docs (consistency-auditor)*: hàng 9 Post-retrieval ở bảng đầu mục `/rag-pipeline` còn ghi "lọc … metadata → PR 4";
+  câu "PR 4 = Post-retrieval đủ + A/B" chưa ghi tách 4a / 4b; README ×3 dòng Tech stack "RRF fusion" → "RRF / weighted
+  / DBSF fusion" (sửa cả 3 cùng lúc).
+- **Đề xuất luật (code-reviewer)**: mỗi lựa chọn mới → grep mọi câu gọi tên bước đó ("Hybrid", "every passage",
+  "scores", "RRF"); hàm sinh câu nhận đủ trạng thái liên quan và có test ở 2 đầu thanh kéo.
+
+**Review vòng 2** (agent mới, chỉ phần vừa sửa): consistency-auditor 0 chặn; code-reviewer + copy-reviewer cùng bắt 1
+lỗi chặn, đã sửa — câu α = 0 ("scores 0, tied" ở chú giải, "tie at the bottom" ở ghi chú danh sách) chỉ đúng với điểm
+trộn: khi có rerank, đoạn điểm trộn 0 vẫn lọt khối rerank và hiện điểm reranker, hạng riêng (code-reviewer đo 410 / 980
+ô cross-encoder; ví dụ Q6, cách chia `whole`: hạng 3, 5, 8, 9, 10). Sửa: `FusionSetting` nhận `rerank`, có rerank thì
+câu nói "before reranking"; test 3 cách rerank × 2 câu (đỏ khi gỡ bản sửa).
+
+**NIT vòng 2 (không sửa trong commit này, Thy xem):**
+- *Chữ*: α = 1 "so BM25 changes nothing" → "so the order is the dense order and BM25 has no effect"; câu rỗng có lọc
+  "No passage the metadata filter keeps shares…" đọc vấp → "None of the passages the metadata filter keeps shares…";
+  câu tự gõ có lọc "ranks the 12 passages, among those the metadata filter keeps, that share…" → "Of the passages the
+  metadata filter keeps, BM25 ranks the 12 that share…"; câu cuối Method lọc metadata dài, nên tách 2 câu và kể cả
+  điểm "merged over N queries" (cũng đổi khi lọc); Method khối 06 lặp tên "reciprocal rank fusion … RRF" → "(RRF), the
+  formula Hybrid uses by default"; thuật ngữ "merge" điều kiện "When an option gives several queries" hẹp hơn khối 06
+  ("always merge, even when they give a single query"); thuật ngữ "Hybrid (RRF)" còn nói "by rank, not by score" — giờ
+  weighted / DBSF trộn theo điểm → "By default … by rank (RRF); weighted and DBSF combine by score"; α = 1 các dòng vẫn
+  tô từ BM25 khớp — chú giải nên thêm "with α = 1, marked words do not affect the ranking" (ux-reviewer).
+- *Trình bày (ux-reviewer, máy đo PASS 0 vi phạm)*: α, μ, σ, Σ rơi xuống font dự phòng (IBM Plex Mono chỉ nạp subset
+  `latin`, `src/dashboard/src/app/layout.tsx`) — gộp với việc font subset đang mở; dòng công thức xuống dòng ở 375
+  không thụt lề, đọc như dòng mới (`Formula` trong `AppBlock.tsx`, mẫu chung → thụt lề treo).
+- **Đề xuất luật (code-reviewer, lần 2 cùng gốc)**: câu khẳng định về điểm / hạng / hoà phải nói điểm của bước nào
+  (trộn hay rerank); test phủ tích các trục đổi được số đó: cách trộn × 2 đầu α × rerank × có lọc.

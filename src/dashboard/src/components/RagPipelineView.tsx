@@ -5,12 +5,14 @@ import { CaretDown } from "@phosphor-icons/react";
 import {
   ActionButton,
   AnswerRow,
+  Bullets,
   ControlLabel,
   H,
   Legend,
   LoadError,
   MatchText,
   MethodSection,
+  MultiToggleGroup,
   RangeSlider,
   Section,
   SubSection,
@@ -36,7 +38,15 @@ import {
   type Unit,
   type Way,
 } from "@/lib/ragDemo/demoFile.ts";
-import { chunkParts, cosineOf, haikuKeeps } from "@/lib/ragDemo/filters.ts";
+import {
+  chunkParts,
+  cosineOf,
+  haikuKeeps,
+  NO_METADATA_FILTER,
+  straddlingChunks,
+  type MetadataSelection,
+  type ThreadPart,
+} from "@/lib/ragDemo/filters.ts";
 import { DEFAULT_PIPELINE, runPipeline, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
 import { RRF_K } from "@/lib/ragDemo/fuse.ts";
 import { matchSpans, queryMatcher, type QueryMatcher } from "@/lib/ragDemo/highlight.ts";
@@ -45,11 +55,30 @@ import {
   buildWayIndex,
   contextEffective,
   TRANSFORMS,
+  type Fusion,
   type Retriever,
   type Transform,
 } from "@/lib/ragDemo/retrieve.ts";
 import type { Row } from "@/lib/ragDemo/rank.ts";
 import {
+  ALPHA_LABEL,
+  ALPHA_SLIDER,
+  FUSION_LIMITS,
+  FUSIONS_SHOWN,
+  fusionNote,
+  METADATA_FIELDS,
+  metadataActive,
+  metadataKeptSentence,
+  METADATA_RULES,
+  metadataSource,
+  monthOptions,
+  monthsSentence,
+  monthText,
+  PARTS_SHOWN,
+  straddleSentence,
+  topicIdOf,
+  topicKeyOf,
+  topicOptions,
   answerSentence,
   emptyListSentence,
   searchedOf,
@@ -151,6 +180,11 @@ type Settings = {
   rerank: Rerank;
   k1: number;
   b: number;
+  // RAG PR 4a commit 1: cách trộn + vị trí thanh kéo α (chỉ dùng khi Hybrid; giữ khi đổi bộ tìm, như k1 / b) và lọc
+  // metadata (chạy trước bước tìm; câu tự gõ vẫn dùng được — ADR-0041 Luật chung 9)
+  fusion: Fusion;
+  alpha: number;
+  metadata: MetadataSelection;
 };
 
 // Mặc định khi mở trang (ADR-0041): câu 1, recursive 500, câu ngữ cảnh tắt, không biến đổi, hybrid RRF, chưa rerank,
@@ -166,6 +200,9 @@ const START: Settings = {
   rerank: DEFAULT_PIPELINE.rerank,
   k1: BM25_SLIDERS.k1.start,
   b: BM25_SLIDERS.b.start,
+  fusion: DEFAULT_PIPELINE.fusion,
+  alpha: DEFAULT_PIPELINE.alpha,
+  metadata: NO_METADATA_FILTER,
 };
 
 const K = DEFAULT_PIPELINE.topK;
@@ -181,11 +218,6 @@ function effectiveSettings(settings: Settings): Settings {
 // Ngôn ngữ gốc của 10 câu hỏi cố định (ADR-0037 D10: câu 6 tiếng Pháp, còn lại tiếng Việt)
 function questionLanguage(question: Question): string {
   return question.number === 6 ? "French" : "Vietnamese";
-}
-
-function monthText(month: string): string {
-  const [year, m] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, m - 1, 1)).toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 // `provenance` khai báo `[key: string]: unknown` cho trường không thuộc engine: đọc có kiểm, không ép kiểu mù
@@ -273,6 +305,9 @@ export function RagPipelineView() {
       retriever: view.retriever,
       rerank: view.rerank,
       bm25: bm25Params(view.k1, view.b),
+      fusion: view.fusion,
+      alpha: view.alpha,
+      metadata: view.metadata,
     };
     return runPipeline(demo, index, typedText === null ? { question } : { freeText: typedText }, config);
   }, [
@@ -287,6 +322,9 @@ export function RagPipelineView() {
     view.rerank,
     view.k1,
     view.b,
+    view.fusion,
+    view.alpha,
+    view.metadata,
   ]);
 
   if (failed) {
@@ -462,6 +500,9 @@ function PassagesBlock({
   const bm25Only = result !== null && result.retrieval.plan.status === "bm25-only";
   const ranker = result === null ? settings.retriever : rankedBy(settings.retriever, result.retrieval.plan.status);
   const ranked = result?.final ?? [];
+  // RAG PR 4a: lọc metadata đang bỏ bớt đoạn → các câu "every passage" phải nói "every passage the filter keeps"
+  const filtered = result !== null && result.candidates.length < total;
+  const listEmpty = result !== null && result.final !== null && result.final.length === 0;
   const shown = result?.cut ? ranked.slice(0, result.cut.shown) : [];
   // Câu tự gõ không có đoạn trúng nào để đánh dấu ★
   const goldChunks = new Set(typed ? [] : Object.values(question.gold_chunks[settings.way]).flat());
@@ -511,22 +552,22 @@ function PassagesBlock({
       label: "Passages ranked",
       term: "passage",
       share: { part: ranked.length, whole: total, of: `${count(total)} passages` },
-      note: rankedNote(ranker, searched),
+      note: rankedNote(ranker, searched, filtered, settings),
     },
     { value: count(shown.length), label: "Passages shown", term: "top-k", note: shownNote(shown.length, K) },
   ];
   const answer = typed
-    ? typedPassagesAnswer(typedText, ranked.length)
+    ? typedPassagesAnswer(typedText, ranked.length, result?.emptyAfter ?? null, filtered)
     : inProgress
       ? inProgressText("dense", cause)
-      : answerSentence(question, gold, K, searched);
+      : answerSentence(question, gold, K, searched, listEmpty);
   return (
     <Section
       id="passages"
       n={ragNumber("passages")}
       short={ragShort("passages")}
       title="Where the answer lands"
-      purpose="Choose how the content units are cut into passages, whether the question is rewritten, how passages are retrieved and whether they are reranked; the ranking below updates at once."
+      purpose="Choose how the content units are cut into passages, whether the question is rewritten, which content units are searched, how passages are retrieved and fused, and whether they are reranked; the ranking below updates at once."
     >
       <div className="flex flex-col gap-5">
         <ChunkingControls
@@ -541,6 +582,8 @@ function PassagesBlock({
           shared={`The same setting as block ${ragNumber("transform")}, which shows the rewritten queries.`}
           offReason={typed ? typedOffReason("transform", fixedCount) : null}
         />
+        {/* RAG PR 4a (Thy chọn 2026-12-09): lọc metadata là lựa chọn đầu của bước tìm — đúng thứ tự chạy lọc → tìm */}
+        <MetadataControls demo={demo} settings={settings} update={update} kept={result?.candidates.length ?? null} />
         {/* RAG PR 3b: câu tự gõ → Dense / Hybrid và 2 cách rerank VẪN HIỆN nhưng tắt, kèm một câu vì sao (hợp đồng
             UI-0037-free-query-bm25-only); bấm nút còn bật không ghi đè lựa chọn của câu cố định */}
         <Control label="Retrieval (how passages are found)">
@@ -560,6 +603,8 @@ function PassagesBlock({
         </Control>
         {/* RAG PR 3b (Thy chọn 2026-12-01): k1 / b cạnh bộ chọn Retrieval, chỉ khi BM25 tham gia (BM25 / Hybrid) */}
         {usesBm25(settings.retriever) ? <Bm25Sliders settings={settings} update={update} /> : null}
+        {/* RAG PR 4a: cách trộn chỉ có nghĩa khi Hybrid (một bộ tìm thì không có bước trộn — ADR-0041) */}
+        {settings.retriever === "hybrid" ? <FusionControls settings={settings} update={update} /> : null}
         <Control label={`Reranking (rescores the top ${TOP_N_DEFAULT} passages; ${TOP_N_DEFAULT} is a design choice)`}>
           <ToggleGroup
             label="Reranking"
@@ -597,6 +642,7 @@ function PassagesBlock({
                 matcher !== null && matcher.folded.size > 0,
                 unmarkedRow,
                 withContext,
+                settings,
               )}
             />
           )
@@ -604,7 +650,9 @@ function PassagesBlock({
         below={
           noList ? undefined : shown.length === 0 ? (
             // câu tự gõ: câu trả lời đã nói "No passage shares a word…" → không lặp ở dưới
-            typed ? undefined : <p className={`m-0 ${TYPE.body}`}>{emptyListSentence(searched)}</p>
+            typed ? undefined : (
+              <p className={`m-0 ${TYPE.body}`}>{emptyListSentence(searched, result?.emptyAfter ?? null, filtered)}</p>
+            )
           ) : (
             <ol className="m-0 flex list-none flex-col p-0">
               {shown.map((row, i) => (
@@ -619,6 +667,7 @@ function PassagesBlock({
                   isGold={goldChunks.has(row.chunk)}
                   withContext={withContext}
                   mergedQueries={mergedQueries}
+                  fusion={settings.fusion}
                   matcher={matcher}
                 />
               ))}
@@ -629,6 +678,12 @@ function PassagesBlock({
       <MethodSection
         steps={[
           // Bước Chunking chuyển sang Method của khối Chunking (PR 2b)
+          // RAG PR 4a: lọc metadata đứng trước bước tìm (ADR-0041 Luật chung 1); BM25 giữ thống kê cả kho như Lucene
+          {
+            title: "Metadata filter",
+            plain:
+              "Runs before retrieval and keeps only the passages whose content unit matches what you selected. A passage that spans the opening post and a follow-up post matches both parts. BM25 still takes its word statistics from every passage, as Elasticsearch does, so filtering leaves each passage’s BM25 score and cosine similarity unchanged; fused scores can still change, because ranks and rescaling are computed over the passages it keeps.",
+          },
           {
             title: "BM25",
             plain:
@@ -663,6 +718,27 @@ function PassagesBlock({
               `k = ${RRF_K} (Cormack et al., 2009) · r(d): rank of passage d in that list (tied passages get their average rank); a passage missing from a list adds nothing`,
             ],
           },
+          // RAG PR 4a: 2 cách trộn theo điểm (ADR-0041 bảng từng bước; nguồn DBSF: Qdrant, kiểm mã nguồn 2026-11-10)
+          {
+            title: "Weighted fusion",
+            plain:
+              "Rescales each list’s scores to the range 0–1 over every passage left after the filter, counting BM25 scores of 0, then adds them with weights. If every score in a list is the same, that list adds nothing (a design choice).",
+            formula: [
+              "weighted(d) = α · m_dense(d) + (1 − α) · m_BM25(d)",
+              // review vòng 1 (lỗi chặn): "· α" ngay sau m(x) đọc thành phép nhân → mỗi ký hiệu một dòng
+              "m(x) = (x − min) ÷ (max − min); m = 0 for every passage when max = min",
+              `α: the slider, ${sliderNumber(ALPHA_SLIDER.start)} by default (a design choice: equal weights)`,
+            ],
+          },
+          {
+            title: "Distribution-based score fusion (DBSF)",
+            plain:
+              "Rescales each list by its own mean and spread, as the Qdrant vector database does, then adds the two values. One extreme score stretches a min-max scale for all the others; here it moves the mean and spread less. Scores are not cut to 0–1.",
+            formula: [
+              "DBSF(d) = Σ_(lists) (x(d) − (μ − 3σ)) ÷ (6σ)",
+              "μ, σ: mean and sample standard deviation of that list’s scores over every passage left after the filter, counting BM25 scores of 0 (a design choice; Qdrant uses the results each query returns) · if all scores are equal, or there is one passage, each gets 0.5",
+            ],
+          },
           {
             title: "Cross-encoder reranking",
             // 3 reviewer vòng 1 (2026-11-25): nhóm hoà vắt mốc N vào cả khối rerank (`rerankBlockSize`), mốc cắt K
@@ -691,6 +767,7 @@ function PassagesBlock({
           "The cross-encoder is run with a limit of 1,024 tokens per question–passage pair (a design choice; the model accepts more); every pair in this demo fits, so nothing is cut.",
           "With 19 content units, a different setup often moves the answer by only a few ranks; the page shows mechanisms, not which setup is best.",
           ...BM25_SLIDER_LIMITS,
+          ...FUSION_LIMITS,
           MATCH_LIMIT,
         ]}
       />
@@ -723,6 +800,116 @@ function Bm25Sliders({ settings, update }: { settings: Settings; update: (patch:
         <div>
           <ActionButton onClick={() => update({ k1: BM25_SLIDERS.k1.start, b: BM25_SLIDERS.b.start })}>
             Reset to k1 = {sliderNumber(BM25_SLIDERS.k1.start)}, b = {sliderNumber(BM25_SLIDERS.b.start)}
+          </ActionButton>
+        </div>
+      ) : null}
+    </Control>
+  );
+}
+
+// Lọc metadata (RAG PR 4a commit 1; ADR-0041 hàng "Lọc metadata", hợp đồng UI-0041-metadata-filter): 3 trường chọn
+// nhiều (topic, tháng, phần của thread), không chọn = không lọc. Ghi chú nói thật: luật OR / AND, mốc ảnh chụp topic, số
+// tháng của tập bài, số đoạn vắt qua 2 phần ở cách chia đang chọn, số đoạn bộ lọc giữ / bỏ. `kept` null = chưa có kết quả
+function MetadataControls({
+  demo,
+  settings,
+  update,
+  kept,
+}: {
+  demo: DemoFile;
+  settings: Settings;
+  update: (patch: Partial<Settings>) => void;
+  kept: number | null;
+}) {
+  const selection = settings.metadata;
+  const total = demo.ways[settings.way].length;
+  const active = metadataActive(selection);
+  const set = (patch: Partial<MetadataSelection>) => update({ metadata: { ...selection, ...patch } });
+  const parts = (["opening", "continuation"] as const).map((key) => ({ key, label: PARTS_SHOWN[key] }));
+  return (
+    <Control label="Metadata filter (applied before retrieval)">
+      <div className="flex flex-col gap-3">
+        <MetadataField label={METADATA_FIELDS.topics}>
+          <MultiToggleGroup
+            label={METADATA_FIELDS.topics}
+            options={topicOptions(demo)}
+            value={selection.topics.map(topicKeyOf)}
+            onChange={(keys) => set({ topics: keys.map(topicIdOf) })}
+          />
+        </MetadataField>
+        <MetadataField label={METADATA_FIELDS.months}>
+          <MultiToggleGroup
+            label={METADATA_FIELDS.months}
+            options={monthOptions(demo)}
+            value={selection.months}
+            onChange={(months) => set({ months })}
+          />
+        </MetadataField>
+        <MetadataField label={METADATA_FIELDS.parts}>
+          <MultiToggleGroup<ThreadPart>
+            label={METADATA_FIELDS.parts}
+            options={parts}
+            value={selection.parts}
+            onChange={(chosen) => set({ parts: chosen })}
+          />
+        </MetadataField>
+      </div>
+      <Bullets
+        tone="muted"
+        items={[
+          active && kept !== null ? metadataKeptSentence(kept, total) : null,
+          METADATA_RULES,
+          metadataSource(demo.provenance.topics.cluster_run_at),
+          `${monthsSentence(demo)} ${straddleSentence(straddlingChunks(demo, settings.way), total, settings.way)}`,
+        ]}
+      />
+      {active ? (
+        <div>
+          <ActionButton onClick={() => update({ metadata: NO_METADATA_FILTER })}>Clear the filter</ActionButton>
+        </div>
+      ) : null}
+    </Control>
+  );
+}
+
+function MetadataField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className={TYPE.note}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+// Cách trộn BM25 + dense (RAG PR 4a commit 1; ADR-0041 hàng "Trộn RRF / weighted / DBSF"): chỉ hiện khi Hybrid. Thanh
+// kéo α chỉ khi weighted (RRF và DBSF không có trọng số); nút về mặc định chỉ hiện khi đã kéo khỏi 0,5 — như k1 / b
+function FusionControls({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  return (
+    <Control label="Fusion (how the BM25 and dense lists are combined)">
+      <ToggleGroup
+        label="Fusion"
+        options={(["rrf", "weighted", "dbsf"] as const).map((key) => ({ key, label: FUSIONS_SHOWN[key] }))}
+        value={settings.fusion}
+        onChange={(fusion) => update({ fusion })}
+      />
+      {settings.fusion === "weighted" ? (
+        <div className="grid gap-x-8 sm:grid-cols-2">
+          <RangeSlider
+            label={ALPHA_LABEL}
+            value={settings.alpha}
+            min={ALPHA_SLIDER.min}
+            max={ALPHA_SLIDER.max}
+            step={ALPHA_SLIDER.step}
+            valueText={`α = ${sliderNumber(settings.alpha)}`}
+            onChange={(alpha) => update({ alpha })}
+          />
+        </div>
+      ) : null}
+      <p className={`m-0 ${TYPE.note}`}>{fusionNote(settings.fusion)}</p>
+      {settings.fusion === "weighted" && settings.alpha !== ALPHA_SLIDER.start ? (
+        <div>
+          <ActionButton onClick={() => update({ alpha: ALPHA_SLIDER.start })}>
+            Reset to α = {sliderNumber(ALPHA_SLIDER.start)}
           </ActionButton>
         </div>
       ) : null}
@@ -874,6 +1061,7 @@ function PassageRow({
   isGold,
   withContext,
   mergedQueries,
+  fusion,
   matcher,
 }: {
   demo: DemoFile;
@@ -885,6 +1073,7 @@ function PassageRow({
   isGold: boolean;
   withContext: boolean;
   mergedQueries: number | null;
+  fusion: Fusion;
   matcher: QueryMatcher | null; // null = BM25 không chạy → không tô
 }) {
   const chunk = demo.ways[way][row.chunk];
@@ -907,7 +1096,7 @@ function PassageRow({
           rank {rankText(row.tiedFrom, row.tiedTo)}
         </span>
         <span className={`${TYPE.mono} text-text-secondary`}>{scoreText(row.score, rerank, row.notReranked)}</span>
-        <span className={TYPE.label}>{scoreName(retriever, rerank, row.notReranked, mergedQueries)}</span>
+        <span className={TYPE.label}>{scoreName(retriever, rerank, row.notReranked, mergedQueries, fusion)}</span>
         {/* UI-0037-static-precomputed: điểm Haiku là kết quả LLM → ghi model + phiên bản prompt (code-reviewer vòng 1) */}
         {rerank === "haiku" && !row.notReranked ? (
           <span className={TYPE.label}>prompt version {promptVersion(demo, "rerank")}</span>
@@ -1419,7 +1608,7 @@ function TransformBlock({
           {
             title: "Merging several queries",
             // NIT PR 3a commit 3: "one scale" mơ hồ → nói thẳng điểm khối 07 là điểm gộp (nhãn của `scoreName`)
-            plain: `With Expand, Step-back, Multi-query or Decompose, each query is searched on its own; each retriever then merges its lists with reciprocal rank fusion, the same formula as Hybrid (block ${ragNumber("passages")}), before Hybrid fuses BM25 and dense. These options always merge, even when they give a single query, so with BM25 or Dense alone, before reranking, block ${ragNumber("passages")} shows the merged score (labelled “merged over N queries (RRF)”), never a raw BM25 score or cosine.`,
+            plain: `With Expand, Step-back, Multi-query or Decompose, each query is searched on its own; each retriever then merges its lists with reciprocal rank fusion, the same formula as Hybrid’s default fusion, RRF (block ${ragNumber("passages")}), before Hybrid fuses BM25 and dense. These options always merge, even when they give a single query, so with BM25 or Dense alone, before reranking, block ${ragNumber("passages")} shows the merged score (labelled “merged over N queries (RRF)”), never a raw BM25 score or cosine.`,
             formula: [
               `merged(d) = Σ_(queries) 1 ÷ (k + r_q(d)), k = ${RRF_K}`,
               "r_q(d): rank of passage d for query q (tied passages get their average rank); a passage a query does not rank adds nothing",
@@ -2310,7 +2499,7 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "merge",
           term: "Merging several queries",
-          plain: `When an option gives several queries, each is searched and each retriever merges its own lists the way Hybrid does: each list gives a passage 1 ÷ (${RRF_K} + its rank), and the values are added.`,
+          plain: `When an option gives several queries, each is searched and each retriever merges its own lists the way Hybrid’s RRF fusion does: each list gives a passage 1 ÷ (${RRF_K} + its rank), and the values are added.`,
         },
         {
           id: "tie",

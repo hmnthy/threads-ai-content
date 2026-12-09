@@ -182,17 +182,64 @@ export function ToggleGroup<K extends string>({
             aria-pressed={on}
             disabled={off}
             onClick={() => onChange(option.key)}
-            className={`inline-flex min-h-[44px] items-center rounded-full border px-4 font-semibold transition-colors ${
-              mono ? "font-mono text-[12.5px]" : "text-[13px]"
-            } ${
-              // ux-reviewer vòng 1 (C3): nền sunken #fafafb gần như trắng, viền hairline chỉ đổi sang đứt → khó phân biệt
-              // với nút bấm được; nay nền surface #f1f3f6 + viền đứt màu chữ muted 40 %
-              off
-                ? "cursor-not-allowed border-dashed border-text-muted/40 bg-bg-surface text-text-muted"
-                : on
-                  ? "cursor-pointer border-amber-600 bg-amber-soft text-amber-700"
-                  : "cursor-pointer border-border-hairline bg-bg-card text-text-secondary hover:bg-bg-surface hover:text-text-primary"
-            }`}
+            className={toggleClass(on, off, mono)}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Kiểu nút chung của `ToggleGroup` và `MultiToggleGroup` — một nguồn, để 2 nhóm nút không lệch nhau (C2)
+function toggleClass(on: boolean, off: boolean, mono: boolean): string {
+  return `inline-flex min-h-[44px] items-center rounded-full border px-4 font-semibold transition-colors ${
+    mono ? "font-mono text-[12.5px]" : "text-[13px]"
+  } ${
+    // ux-reviewer vòng 1 (C3): nền sunken #fafafb gần như trắng, viền hairline chỉ đổi sang đứt → khó phân biệt
+    // với nút bấm được; nay nền surface #f1f3f6 + viền đứt màu chữ muted 40 %
+    off
+      ? "cursor-not-allowed border-dashed border-text-muted/40 bg-bg-surface text-text-muted"
+      : on
+        ? "cursor-pointer border-amber-600 bg-amber-soft text-amber-700"
+        : "cursor-pointer border-border-hairline bg-bg-card text-text-secondary hover:bg-bg-surface hover:text-text-primary"
+  }`;
+}
+
+// Nhóm nút chọn NHIỀU — cùng kiểu nút với `ToggleGroup` (design-system §6; RAG PR 4a: lọc metadata, ADR-0041 — mỗi
+// trường chọn nhiều giá trị, không chọn gì = không lọc). Mỗi nút bật / tắt riêng (`aria-pressed`); bấm nút đang bật thì
+// tắt nó. Trang gọi: /rag-pipeline (`RagPipelineView`).
+export function MultiToggleGroup<K extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  mono = false,
+}: {
+  label: string; // tên nhóm cho trình đọc màn hình
+  options: readonly { key: K; label: string }[];
+  value: readonly K[];
+  onChange: (value: K[]) => void; // giữ thứ tự của `options`
+  mono?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map((option) => {
+        const on = value.includes(option.key);
+        return (
+          <button
+            key={option.key}
+            type="button"
+            aria-pressed={on}
+            onClick={() =>
+              onChange(
+                options
+                  .map((o) => o.key)
+                  .filter((key) => (key === option.key ? !on : value.includes(key))),
+              )
+            }
+            className={toggleClass(on, false, mono)}
           >
             {option.label}
           </button>
