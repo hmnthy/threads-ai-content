@@ -511,8 +511,8 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
   | 3 | Embedding | tính sẵn, giải thích trong Method | **xong ở PR 2b**: khối riêng 04 "Embedding" — heatmap cosine 19 × 19 bài (cách "whole") + 5 đoạn gần nhất của 1 đoạn ở cách chia đang chọn (Thy D1); cùng thang màu amber với heatmap giờ đăng `/analytics` |
   | 4 | Vector DB | không có, có chủ đích (ADR-0037 D3: điểm tính sẵn trong 1 file + chỉ mục BM25 trong trình duyệt) | — (bản đồ nói rõ) |
   | 7 | Pre-retrieval | **xong ở RAG PR 3a**: khối riêng 06 (Thy chọn 2026-11-27) — 7 lựa chọn dùng chung state với khối kết quả, liệt kê đúng các câu con bước tìm nhận (tiếng Anh trước, chữ gốc dưới), gộp RRF; dense của câu biến đổi ở file định dạng 3 | ô gõ tự do → PR 3b; `self_query`, `route` của chuẩn không có trong ADR-0037 D7 |
-  | 8 | Retrieval | BM25 / dense / hybrid RRF | weighted / DBSF → PR 4; `parent_document`, `sentence_window`, `multi_hop` không có trong ADR |
-  | 9 | Post-retrieval | rerank cross-encoder / Haiku | trước/sau + mũi tên, lọc gần trùng / Haiku / metadata, MMR → PR 4; nén context, sắp xếp context không có trong ADR |
+  | 8 | Retrieval | BM25 / dense / hybrid RRF | **xong ở RAG PR 4a commit 1**: weighted / DBSF + thanh kéo α (chỉ khi Hybrid), lọc metadata là lựa chọn đầu của khối 07 (Thy chọn 2026-12-09); `parent_document`, `sentence_window`, `multi_hop` không có trong ADR |
+  | 9 | Post-retrieval | rerank cross-encoder / Haiku | **commit 2 RAG PR 4a**: khối riêng 08 (Thy chọn 2026-12-09 tách theo bước) — rerank + thanh kéo N / K, danh sách cuối ghi hạng trước rerank + mũi tên; lọc metadata ở khối 07 (commit 1); **commit 3**: lọc Haiku, lọc gần trùng, MMR cùng khối 08 theo thứ tự pipeline. Nén context, sắp xếp context không có trong ADR |
   | 10–11 | Prompt, Generation | không có, có chủ đích (ADR-0001, ADR-0037 D4: cổng F đóng) | — (bản đồ nói rõ) |
 
   Thứ tự PR 2–4 ở bảng trên (gợi ý của Claude, không phải ràng buộc kỹ thuật) thay thứ tự cũ trong bảng "Dòng hợp đồng"
@@ -581,8 +581,8 @@ Design sửa mockup; code đã theo `UI-0026-logo-replay`).
 | `UI-0039-chunking-options` | 7 cách chia | **xong ở PR 2b**: công tắc câu ngữ cảnh ở khối Chunking + khối kết quả (cùng một state); ở "No chunking" thay bằng một câu vì sao; khối kết quả hiện "in progress" (Dense) và "in progress — showing BM25 only" (Hybrid) theo ADR-0041 Luật chung 8; điểm dense của đoạn kèm câu ngữ cảnh → PR 3 |
 | `UI-0041-stable-rerank-ties` | rerank top-N = 20 cố định, nhãn "not reranked", keep / drop | thanh kéo N → PR 3 |
 | `UI-0041-step-order` | thứ tự bước đúng (engine), lọc và MMR tắt | khối từng bước, câu về lọc gần trùng, MMR → PR 3 |
-| `UI-0041-metadata-filter` | chưa có | PR 3 |
-| trộn weighted / DBSF (`UI-0041-step-order`) | chỉ RRF | PR 4 |
+| `UI-0041-metadata-filter` | chưa có | **xong ở RAG PR 4a commit 1**: 3 trường chọn nhiều (topic + số bài, tháng + số bài, phần của thread), ghi chú luật OR / AND, mốc ảnh chụp topic, 2 tháng nói thật, số đoạn vắt qua 2 phần, số đoạn bộ lọc giữ / bỏ, "no passages left after: metadata filter" |
+| trộn weighted / DBSF (`UI-0041-step-order`) | chỉ RRF | **xong ở RAG PR 4a commit 1**: bộ chọn cách trộn + α, nhãn điểm theo cách trộn, Method có công thức, Limits có số đo 2026-12-09 |
 | `UI-0040-honest-data-notes` | số cặp ngoài đáp án + mẫu số, ghi chú bản dịch | **xong ở PR 2a**: 2 ví dụ thật (câu 2 · đoạn 55 trả lời một phần, câu 7 · đoạn 52 Haiku chấm nhầm — Claude đọc đủ 43 cặp 2026-11-25 rồi chọn, Thy duyệt chữ; `honestExamples` bỏ ví dụ không còn đúng với file đang chạy); mẫu số đổi thành số cặp ngoài đáp án (đo 2026-11-25: 4.012 trong 4.280) |
 | tô sáng chỗ khớp (ADR-0037 D4) | chưa có | **xong ở PR 3b commit 3** (2026-12-08): từ BM25 khớp được tô trong chữ gốc của đoạn và trong câu ngữ cảnh gốc; chi tiết ở mục PR 3b |
 | bảng thuật ngữ riêng của trang (luật dashboard: thuật ngữ định nghĩa tại chỗ hoặc bảng thuật ngữ) | định nghĩa tại chỗ: RAG + passage ở đầu trang, mỗi phương pháp trong Method | **xong ở PR 2a**: khối 06 "Terms used on this page" (4 nhóm, 17 mục), nhãn Key numbers link `#term-*`; markup chung với khối 06 của `/topics` qua `TermGroups` (`src/dashboard/src/components/TermGlossary.tsx`) |
@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:592#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:788#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1126,3 +1126,308 @@ ar5iv + engine: HyDE tìm đúng `[t.hyde]`, một bài giả, không kèm câu 
 2305.14283 phía trên còn ghi như thể chỉ có RL; ý nguồn của mục này (đầu mục Commit 4) chưa có Raudaschl. **Đề xuất
 luật máy (lỗi bắt lần 2: "closer to" của HyDE, "trains its rewriter" của Ma et al.)**: mọi câu trích `et al\., 20\d\d`
 trong `src/dashboard/src/` có comment ngay trên ghi câu nguyên văn của nguồn + ngày kiểm — Thy chọn khi nào làm.
+
+### `/rag-pipeline` PR 4a — Post-retrieval đủ bước (thẻ Thy duyệt 2026-12-09)
+
+Phạm vi + lý do tách 4a / 4b: `docs/status.md` mục Next 0a. Chữ là bản nháp, Thy duyệt câu cuối.
+
+**Commit 1 — lọc metadata + trộn weighted / DBSF.** Lọc metadata là lựa chọn đầu của khối 07 (Thy chọn 2026-12-09):
+3 trường chọn nhiều (`MultiToggleGroup`), ghi chú luật OR / AND, mốc ảnh chụp topic, 2 tháng nói thật, số đoạn vắt qua 2
+phần, số đoạn bộ lọc giữ / bỏ, nút "Clear the filter". Cách trộn RRF / Weighted / DBSF chỉ khi Hybrid, thanh kéo α chỉ
+khi Weighted; nhãn điểm theo cách trộn; Method có công thức; Limits có số đo 2026-12-09
+(`data/rag_demo/measure/fusion_grid.mjs` ở thư mục chính; 3 reviewer chạy lại, khớp).
+
+**Review vòng 1** (code, copy, ux, consistency-auditor): 5 lỗi chặn, đã sửa — cùng một gốc: lựa chọn mới làm sai câu cũ
+viết với giả định "chỉ có một cách". (1) câu tự gõ + câu danh sách rỗng nói "mọi đoạn có từ chung" khi bộ lọc đang bỏ
+đoạn; (2) Method lọc metadata "không đổi điểm" — sai với điểm trộn (RRF tính hạng, weighted / DBSF chuẩn hoá trên đoạn
+còn lại); (3) câu Hybrid "BM25 lifts…" sai ở α = 1, chú giải "found by dense similarity alone" sai ở α = 0
+(`fusionCounts`); (4) Method khối 06 + thuật ngữ "merge" nói "như Hybrid" — Hybrid giờ có 3 cách trộn; (5) dòng công
+thức weighted "m(x) = … · α: the slider" đọc thành m nhân α → tách dòng.
+
+**NIT vòng 1 (không sửa trong commit này, Thy xem):**
+- *Chữ*: "the correct answer moved in 16…" — 2 / 16 ô chỉ là khoảng hạng co lại → "its rank changed"; Method lọc
+  metadata "whose content unit matches" sai với trường "Part of the thread" (so theo đoạn); câu mục đích khối 07 "which
+  content units are searched" → "which passages"; bản đồ bước 8 một câu 3 ý, lọc kể sau dù chạy trước, DBSF chưa viết
+  đầy đủ; gạch đầu dòng tháng + vắt 2 phần dồn 2 ý, hai số 17 đứng sát nhau → tách 2 gạch; "brackets" (Anh-Anh) +
+  "topic run" (landing gọi "clustering run") + có ghi "named by Claude" không (**Thy quyết**); "Nothing selected" mơ hồ
+  cả bộ lọc hay từng trường; nhãn "Metadata filter" nên kể 3 trường; tiêu đề Method "Hybrid (reciprocal rank fusion,
+  RRF)" → "Reciprocal rank fusion (RRF)"; "counting BM25 scores of 0" khó hiểu và sai khi có gộp câu con (điểm vào là
+  RRF đã gộp); câu DBSF "một điểm cực trị kéo giãn min-max…" chỉ đúng khi n > 36 (đo: 122 / 140 danh sách mặc định có
+  6σ lớn hơn khoảng min–max) — **Thy quyết** bỏ hay giữ kèm điều kiện; `fusionNote` thiếu câu tác động như ghi chú k1 /
+  b; `FUSION_LIMITS` dồn số, "cases" chưa định nghĩa, nên thêm %; câu Q10 rỗng hơi dài và mâu thuẫn với câu dưới "add
+  values or clear a field"; mục thuật ngữ cho Weighted / DBSF (commit 4).
+- *Trình bày*: đoạn có URL dài tràn 27px ở 375 (có từ trước, `overflow-wrap:anywhere` cho cột chữ của dòng đoạn);
+  "Correct answer rank —" khi bộ lọc loại đáp án vẫn mang ghi chú "Rank of the best-ranked passage…" (`goldRankNote`
+  thiếu nhánh `filtered`); câu trả lời khi bộ lọc làm rỗng chỉ nói "removed by the metadata filter", câu "No passages
+  left after" cách ~1000px ở 375; số "(3)" rơi một mình xuống dòng trong nút topic ở 375 (dùng ` `); bấm "Clear
+  the filter" / "Reset to α" thì nút biến mất, focus rơi về `body` (như reset k1 / b); ghi chú "Passages ranked 0" vẫn
+  tả Hybrid; `FusionControls` vẫn hiện khi Hybrid rơi về BM25 (chỉ file định dạng 2). **Thy quyết**: nhãn trường con
+  13px to hơn nhãn nhóm 12px (cùng mẫu `RangeSlider` — đổi cả hai ở PR riêng?); bộ lọc đẩy câu trả lời khối 07 xuống
+  thêm ~650px ở 375.
+- *Test*: chưa có test nối state → engine (bỏ `fusion` / `alpha` / `metadata` khỏi config hay `fusion` khỏi
+  `PassageRow` thì test vẫn xanh) — đề xuất tách hàm dựng config vào `ragPage.ts` rồi test.
+- *Máy đo*: `ux-shots` không bắt chữ tràn ở trạng thái tương tác; nút "Insight" của Next dev overlay lọt vào ảnh.
+- *Docs (consistency-auditor)*: hàng 9 Post-retrieval ở bảng đầu mục `/rag-pipeline` còn ghi "lọc … metadata → PR 4";
+  câu "PR 4 = Post-retrieval đủ + A/B" chưa ghi tách 4a / 4b; README ×3 dòng Tech stack "RRF fusion" → "RRF / weighted
+  / DBSF fusion" (sửa cả 3 cùng lúc).
+- **Đề xuất luật (code-reviewer)**: mỗi lựa chọn mới → grep mọi câu gọi tên bước đó ("Hybrid", "every passage",
+  "scores", "RRF"); hàm sinh câu nhận đủ trạng thái liên quan và có test ở 2 đầu thanh kéo.
+
+**Review vòng 2** (agent mới, chỉ phần vừa sửa): consistency-auditor 0 chặn; code-reviewer + copy-reviewer cùng bắt 1
+lỗi chặn, đã sửa — câu α = 0 ("scores 0, tied" ở chú giải, "tie at the bottom" ở ghi chú danh sách) chỉ đúng với điểm
+trộn: khi có rerank, đoạn điểm trộn 0 vẫn lọt khối rerank và hiện điểm reranker, hạng riêng (code-reviewer đo 410 / 980
+ô cross-encoder; ví dụ Q6, cách chia `whole`: hạng 3, 5, 8, 9, 10). Sửa: `FusionSetting` nhận `rerank`, có rerank thì
+câu nói "before reranking"; test 3 cách rerank × 2 câu (đỏ khi gỡ bản sửa).
+
+**NIT vòng 2 (không sửa trong commit này, Thy xem):**
+- *Chữ*: α = 1 "so BM25 changes nothing" → "so the order is the dense order and BM25 has no effect"; câu rỗng có lọc
+  "No passage the metadata filter keeps shares…" đọc vấp → "None of the passages the metadata filter keeps shares…";
+  câu tự gõ có lọc "ranks the 12 passages, among those the metadata filter keeps, that share…" → "Of the passages the
+  metadata filter keeps, BM25 ranks the 12 that share…"; câu cuối Method lọc metadata dài, nên tách 2 câu và kể cả
+  điểm "merged over N queries" (cũng đổi khi lọc); Method khối 06 lặp tên "reciprocal rank fusion … RRF" → "(RRF), the
+  formula Hybrid uses by default"; thuật ngữ "merge" điều kiện "When an option gives several queries" hẹp hơn khối 06
+  ("always merge, even when they give a single query"); thuật ngữ "Hybrid (RRF)" còn nói "by rank, not by score" — giờ
+  weighted / DBSF trộn theo điểm → "By default … by rank (RRF); weighted and DBSF combine by score"; α = 1 các dòng vẫn
+  tô từ BM25 khớp — chú giải nên thêm "with α = 1, marked words do not affect the ranking" (ux-reviewer).
+- *Trình bày (ux-reviewer, máy đo PASS 0 vi phạm)*: α, μ, σ, Σ rơi xuống font dự phòng (IBM Plex Mono chỉ nạp subset
+  `latin`, `src/dashboard/src/app/layout.tsx`) — gộp với việc font subset đang mở; dòng công thức xuống dòng ở 375
+  không thụt lề, đọc như dòng mới (`Formula` trong `AppBlock.tsx`, mẫu chung → thụt lề treo).
+- **Đề xuất luật (code-reviewer, lần 2 cùng gốc)**: câu khẳng định về điểm / hạng / hoà phải nói điểm của bước nào
+  (trộn hay rerank); test phủ tích các trục đổi được số đó: cách trộn × 2 đầu α × rerank × có lọc.
+- **NIT vòng 3 commit 1** (ghi ở commit 2 như đã báo Thy): chú giải α = 0 có rerank "its fused score, before reranking,
+  is 0" đọc vấp → "With α = 0, its weighted fusion score (the score before reranking) is 0, tied with every such
+  passage"; "tied with every such passage" chưa tính bộ lọc → "… in the list"; `FusionSetting.rerank` nên bắt buộc
+  (TypeScript bắt chỗ gọi quên truyền); ghi chú "Passages ranked" α = 0 + rerank: ", before reranking" bám lỏng.
+
+**Commit 2 — khối 08 Post-retrieval.** Thy chọn 2026-12-09 (2 câu hỏi bật ra, kèm bản phác): (1) **tách theo bước** —
+khối 07 "What retrieval finds" dừng ở danh sách sau bước tìm (hạng đáp án sau bước tìm), bộ chọn rerank + thanh kéo N
+(5–50 bước 5, mặc định 20) và K (1–20, mặc định 10) + danh sách cuối + hạng đáp án cuối sang khối 08 "Where the answer
+lands" (lý do: đúng luật hợp đồng "mỗi khối một bước, theo thứ tự"; người xem thấy hạng đổi giữa 07 và 08); (2) **một
+danh sách** theo thứ tự sau rerank, mỗi dòng "before: 7" + "▲ 5" / "▼ 1" (vừa khổ 375px, dùng lại `PassageRow`; hai cột
+cạnh nhau cần component mới và phải xếp chồng ở 375). Không rerank → khối 08 không lặp danh sách của khối 07. Khối 07
+chạy lại cùng cấu hình với mọi bước sau tắt (`retrievalOnly`), engine không đổi. Thuật ngữ Top-N / Top-K / hạng đáp
+án sửa vì câu cũ "chỉ hiện top 10 nên không đoạn 'not reranked' nào hiện" sai khi có thanh kéo N.
+
+*Review vòng 1 commit 2* — 3 CHẶN đã sửa: (1) câu trả lời khối 08 với câu cần 2 content unit (Q3, Q7) gán chuyển động
+cho "the later of the 2 …" — rerank đổi được unit nào đến sau cùng (Q3 recursive 500: unit 2 từ 3 lên 1, unit 1 từ 1
+xuống 2 → chỉ số 3 → 2, không unit nào đi 3 → 2; code-reviewer đo 26/84 ô ở cấu hình mặc định) → câu nói về chỉ số "the
+correct answer rank" + câu "With 2 answering content units, this is the rank of whichever of the 2 appears later";
+nhánh "dưới khối N" giữ câu về unit (unit sau cùng nằm ngoài khối, unit kia vẫn đứng trên nó) (code + copy-reviewer);
+(2) "(a design choice)" ở Key number "Passages shown" (khối 07 + 08) và "Passages reranked" sai khi người xem kéo N / K
+→ chỉ giá trị mặc định 20 / 10 là lựa chọn thiết kế, khác mặc định ghi "(K, set in block 08)" / "(N, set in this
+block)"; K = 1 không in "first 1" / "1th" (thêm `ordinal`, cả chú giải "Tied across the cut") (3 reviewer); (3) cụm
+"before: 15 ▲ 14" nowrap tràn cột trái 96px 11–26px, dính chữ đoạn ở ≥ 640px → 2 mảnh, xuống dòng giữa 2 mảnh, cột
+trái 112px (cả danh sách láng giềng khối 04 để cùng khung); đo lại 768 / 1024 / 1440 × N 50, K 20, Haiku, Q6 BM25: 0
+dòng tràn, khe 24px (ux-reviewer).
+- *NIT chữ (copy + code-reviewer)*: câu 1 unit "moves the correct answer down from rank 2 to rank 9" đúng ở cấp unit
+  nhưng đoạn ★ tốt nhất có thể đổi (copy đo 21 / 54 ô; code đo 4.784 / 24.696 lần chạy) → người dò ▲▼ trên dòng ★ thấy
+  lệch; gợi ý nói "the best-ranked correct passage is now a different one"; "Passages shown" khối 08 khi không rerank
+  báo 10 mà khối không có dòng nào → "Shown in block 07 …" hoặc ẩn; `MOVED_RULE` "rank in block 07" có thể vượt K (khối
+  07 chỉ hiện K) → "block 07’s full list"; "No arrow … may not have moved" sai với before 1 → 1 → "the rank is the same,
+  or the ranges overlap"; Method "p: position of passage d in that list" → nêu p_before / p_after; purpose khối 08 "rank
+  before" cụt; purpose khối 07 "Block 08 then reranks this list" sai khi none → "can rerank" (cả ux-reviewer); bản đồ
+  bước 9 nêu N / K trước khi định nghĩa; nhãn "List sizes (N and K)" (N không phải cỡ danh sách); không rerank + Q10 "The
+  list shows what retrieval returns anyway" trỏ danh sách không có ở khối 08; "cut to the top 10" thừa (khối 07 đã cắt
+  ở K); "Correct answer rank" (07) / "Final correct answer rank" (08) → "… after retrieval"; Method khối 06 "before
+  reranking, block 07 shows" thừa vế; thiếu mục thuật ngữ "Rank before reranking (▲ / ▼)".
+- *NIT trình bày (ux-reviewer, máy đo PASS 0 vi phạm)*: khối 08 không danh sách → cột trái trống ~160–189px dưới
+  ANSWER (L5) — gợi ý thêm câu "Choose Cross-encoder or Claude Haiku …" (Thy duyệt chữ); thanh K nhảy sang cột phải
+  khi bật rerank — ô N tắt kèm lý do "N applies only with reranking" (ux-reviewer khuyên, cùng mẫu
+  `UI-0037-free-query-bm25-only`) hay K ở ô cố định (**Thy quyết**); "inside the top 10" / "(outside top 1)" lệch cách
+  viết; chú giải ★ hiện ở Q10 (có từ trước, cả khối 07 → `hasAnswer={!typed && question.rule !== "none"}`); ký hiệu "▲▼"
+  rộng hơn cột ký hiệu 20px của `Legend`.
+- *NIT nhất quán (consistency-auditor, 0 CHẶN)*: dòng `UI-0037-free-query-bm25-only` cột B thiếu neo
+  `PostRetrievalControls`; comment trên `PassagesNotes` còn nói "Not reranked không hiện vì K=10<N=20"; dòng 859 ghi
+  Terms "nay khối 09" (nay 10); `docs/claude/architecture.md` chưa nhắc khối 08.
+- *NIT test (code-reviewer)*: chưa test nối dây `movedOf` / `before={goldRetrieved}` / khối 07 nhận `retrieved` — đột
+  biến truyền `gold` thay `goldRetrieved` vẫn xanh → tách `movedOf` thành hàm thuần trong `ragPage.ts` + test fixture.
+- **Đề xuất luật (lỗi lặp lần 2)**: (a) code-reviewer — câu nói về một thực thể (unit / đoạn) qua 2 bước phải nhận định
+  danh thực thể ở cả 2 bước, không chỉ số chính; test có ca đổi chỗ; (b) ux-reviewer — `ux-shots` chưa bắt chữ nowrap
+  tràn ô lưới ở trạng thái tương tác (lần 1: URL tràn 27px commit 1) → phép đo L2 `scrollWidth > clientWidth` / mép
+  phải vượt ô kế + trạng thái "rerank Cross-encoder" cho /rag-pipeline + trang mẫu đúng / sai. Cả hai cần Thy duyệt
+  phạm vi (luật máy = việc riêng).
+
+*Review vòng 2 commit 2* — 0 CHẶN (code + copy + ux-reviewer, agent mới, chỉ soát phần sửa). code-reviewer chứng minh
+nhánh "dưới khối N" của câu 2 unit đúng (khối rerank luôn kết thúc ở ranh giới nhóm hoà; quét 88.200 lần chạy, 558 ca
+2 unit dưới khối, 0 sai) và đột biến 4 bản sửa → test đỏ; ux-reviewer đo 10 trạng thái × 4 khổ → 0 dòng tràn, 3 danh
+sách 04 / 07 / 08 cùng khung 112px. NIT mới:
+- *Chữ*: câu 2 unit lặp "rank" ("moves the correct answer rank up from rank 3 to rank 2") → "improves the correct
+  answer rank from 3 to 2" (copy + code); 4 cách gọi một khái niệm ("appears later" / "found later" / "the later one to
+  appear" / "The later of the 2") → một cụm "the one found later" như thuật ngữ `answer-rank`; khối 08 tự gọi "(K, set
+  in block 08)" cạnh "(N, set in this block)" → `shownNote` nhận khối (copy + ux); "fewer than the 20 the page shows"
+  khi danh sách ngắn hơn K → "fewer than K = 20 (…), so all of them are shown"; nhánh dưới khối khi 2 unit cùng một
+  nhóm hoà ở đuôi → thêm "(they are tied)" (chưa đo trên data thật).
+- *Trình bày (ux)*: "· · not reranked" — ký hiệu chú giải "·" bị nối thêm " · " (`PassageRow`, có từ trước trên `main`,
+  nay lộ khi kéo N < K).
+- *Test (code-reviewer)*: chú giải "Tied across the cut" nằm trong TSX → nhánh K = 1 / `ordinal(k)` không có test; nên
+  có test engine cho bất biến "khối rerank kết thúc ở ranh giới nhóm hoà" (câu "dưới khối giữ hạng" dựa vào nó).
+- **Đề xuất luật (code-reviewer, lặp)**: câu có nhánh theo trạng thái (K, N, rerank) phải là hàm thuần trong `lib/`
+  để test được.
+
+**Commit 3 — lọc Haiku, lọc gần trùng, MMR trong khối 08.** Thy chọn 2026-12-10 (3 câu hỏi bật ra, đều phương án
+khuyên): (1) **cùng khối 08**, theo thứ tự bước Reranking → lọc Haiku → lọc gần trùng → MMR → cắt top-K, mỗi bộ lọc ghi
+"Drops X of the Y passages it receives", một danh sách cuối (lý do: đúng thứ tự `UI-0041-step-order`; tách khối mới cho
+mỗi bước làm trang dài thêm 3 khối mà mỗi khối chỉ có 1 công tắc); (2) **mỗi bước xếp lại một dấu nhỏ** trên dòng đoạn:
+"rerank: 15 ▲ 14", "MMR: 3 ▲ 2" — số là hạng vào bước đó (lý do: một dòng có thể bị 2 bước dời, số "before" chung không
+nói bước nào; lọc không có mũi tên vì chỉ bỏ đoạn, ADR-0041); (3) **mỗi thanh kéo ở bước của nó** — N dưới Reranking luôn
+hiện, tắt kèm lý do "N applies only with reranking" khi không rerank; ngưỡng dưới lọc gần trùng, λ dưới MMR, cùng mẫu;
+K ở dòng "Top-K cut" riêng (lý do: thanh không nhảy cột khi bật / tắt bước — NIT ux-reviewer commit 2; cùng mẫu nút tắt
+kèm lý do của `UI-0037-free-query-bm25-only`; `RangeSlider` thêm tuỳ chọn `disabled`). Câu trả lời khối 08 khi có bước
+khác ngoài rerank gán thay đổi cho cả chuỗi bước đang bật ("After cross-encoder reranking and MMR, …"), vì lọc đánh số
+lại cũng đổi hạng; chỉ rerank thì giữ câu của commit 2.
+
+Số đo 2026-12-10 (script đọc file demo, mọi câu × 7 cách chia = 70 ô, cấu hình mở trang: Hybrid RRF, không biến đổi,
+không câu ngữ cảnh), dùng cho chữ trên trang:
+- *Lọc Haiku*: bỏ 4.343 / 4.580 đoạn nhận vào (94,8%), như nhau với mọi lựa chọn rerank (lọc chấm cả danh sách theo câu
+  hỏi gốc); Q10 rỗng ở cả 7 cách chia (đúng mục đích: không đáp án); 0 ô đáp án đúng bị lọc Haiku loại → ghi chú lọc nói
+  "usually drops most passages" chỉ khi hơn nửa số cặp câu hỏi–đoạn có điểm < 2 (đếm trên file đang mở).
+- *Lọc gần trùng*: cosine cao nhất mỗi cách chia whole 0,6960, post 0,8010, fixed 300 0,7039, fixed 500 0,7497, fixed
+  800 0,8035, recursive 500 0,7436, semantic 0,7456 → ngưỡng 0,95 mặc định bỏ 0 đoạn; 0,80 bỏ 20; 0,70 bỏ 262; 0,60 bỏ
+  1.408 (không rerank). Trang tính cosine cao nhất của cách chia đang chọn và nói ngưỡng hiện tại "drops nothing" hay
+  "can drop passages" (so `≥` như engine), Limits nói 0,95 không bỏ gì trên mọi cách chia.
+- *MMR (λ = 0,5)*: 518 / 700 dòng top 10 bị dời (không rerank); có hoà ở một lượt chọn ở 7 dòng top 10 (không rerank),
+  24 (Haiku), 0 (cross-encoder); rerank + MMR: 396 (cross-encoder) / 298 (Haiku) dòng top 10 mang 2 mũi tên → lý do
+  phương án (2).
+
+*Tự kiểm trước review* (13 trạng thái × 1440 + 375, đo tràn dòng đoạn ở 375 / 768 / 1024 / 1440): 3 lỗi đã sửa — (1) nút
+"Reset the sliders to N = 20, threshold = 0.95, λ = 0.5, K = 10" (`ActionButton` nowrap) rộng hơn khung 375px, trang
+cuộn ngang → "Reset the sliders to their defaults" (mặc định đã ghi ở ghi chú từng thanh); (2) Key number "Passages
+shown" ghi "Only 3 passages were ranked" / "No passage was ranked" khi lọc Haiku bỏ 62 / 65 đoạn đã xếp hạng →
+`shownNote` có nhánh "left after the filters"; (3) chú giải "Keep / drop" + thuật ngữ "Claude Haiku score" nói nhãn
+"never removes a passage" — giờ lọc Haiku bỏ đoạn < 2 → nói nhãn tự nó không bỏ, bộ lọc ở khối 08 mới bỏ.
+
+*Review vòng 1 commit 3* (code, copy, ux, consistency-auditor) — 4 CHẶN đã sửa: (1) MMR nhận đúng 1 đoạn (engine trả
+nguyên, `mmr.ts` — ADR-0041 "giữ nguyên") nhưng trang gắn "MMR value at its pick" lên điểm bước trước (VD logit
+−8.225464; code-reviewer đo 120 / 1.260 cấu hình có MMR, copy 89 / 840) → `mmrPicked` chỉ lấy dòng có `tiedAtPick`
+(engine chỉ đặt ở lượt chọn thật), câu MMR trên danh sách chỉ hiện khi có lượt chọn thật (code + copy); (2) chú giải "Not
+reranked … keeps its rank" sai khi bộ lọc đánh số lại đuôi (post, Q2, cross-encoder + lọc Haiku: "rank 7", hạng lúc tìm
+33; đo 72 / 280 cấu hình) → `notRerankedRule` nói hạng được đếm lại khi bộ lọc đã bỏ đoạn (code); (3) bản đồ bước 9
+"judged off-topic" — lọc bỏ cả điểm 1 "same topic but no help" (403 / 4.050 cặp bị bỏ) → "scored below 2 (not even a
+partial answer)" (code + copy); (4) Method "no arrow … when d is not reranked" sai khi chỉ bật MMR (mọi dòng đều không
+rerank mà vẫn có mũi tên) → "marked “not reranked” (below the top N when reranking is on)" (ux). Test cho (1)–(3), đột
+biến đỏ.
+
+**NIT vòng 1 commit 3 (không sửa trong commit này, Thy xem):**
+- *Chữ (copy + code)*: câu mục đích + Method "Each passage that reranking or MMR moved shows…" — mọi đoạn qua bước đều
+  có dấu, kể cả không đổi chỗ → "goes through … an arrow if it moved"; "two filters" chưa nói lọc gì; nhãn lọc Haiku
+  "below 2" khi chưa biết thang (→ "below 2 of 3: not even a partial answer"); ghi chú lọc Haiku dồn 3 bổ ngữ, nên %
+  (95%); "Drops none" ngay trên "can drop passages" đọc như mâu thuẫn (→ "the closest pair … when both are in the list");
+  nhãn λ vòng (→ "weight on relevance versus variety (1 = relevance only)"); "No post-retrieval step is on" khi Top-K
+  luôn chạy; câu trả lời nhiều bước dồn 4 tên bước + lặp "rank … from rank" (→ "With these 4 steps on, …" — **Thy
+  quyết**); Key number lọc thiếu "the", ghi chú lặp số khi một bộ lọc ("All by …"); "Passages shown" "fewer than the 10
+  the page shows" tự mâu thuẫn khi trang hiện 3 (→ "fewer than K = 10", cả nhánh "were ranked"); chú giải "before and
+  after" khác "in and out" của Method; chú giải "Keep / drop" dòng MMR không còn hiện điểm Haiku làm căn cứ + "Haiku
+  score" khác thuật ngữ "Claude Haiku score"; Method lọc Haiku "tied passages stay tied" (chỉ khi còn ≥ 2); thêm dòng
+  Method "a list of 0 or 1 passage is passed through unchanged"; Limits thêm rủi ro ADR-0041 "2 đoạn hoà lại gần trùng →
+  mã chunk quyết định" (**Thy quyết**); `filtersDroppedNote` không nói lọc gần trùng "did not run" khi lọc Haiku làm
+  rỗng; dòng MMR sau rerank Haiku vẫn hiện keep/drop; công thức "ranges in and out overlap" với MMR chỉ xét khoảng vào
+  (consistency-auditor); dời câu nguồn mặc định (LangChain, "not calibrated") xuống Method để câu trả lời lên gần
+  (**Thy quyết**, PR sau).
+- *Trình bày (ux-reviewer, máy đo PASS 0 vi phạm)*: thanh tỉ lệ Key number "Passages dropped by filters" co về 0–3px ở
+  375 và chữ nowrap tràn ô 5–14px (Q10 cách mép hộp ~6px) → chữ ngắn hơn hoặc sửa `KeyNumbers` (`min-w` thanh + chữ
+  xuống dòng) cho mọi số sau này; "rerank: 12 ▲ 7" ngắt "▲ 7" xuống dòng riêng giữa 2 dấu, dễ gán nhầm cho MMR
+  (`MovedMark`); Key number lọc chưa có `term`; `Step` trùng `Control`; nhãn kép "Top-K cut (…)" + "K: …"; ký hiệu "▲▼"
+  tràn ô chú giải 7px + mục "Tied" hiện khi không dòng nào hoà (có từ commit 2); "0.7" cạnh "0.95" (định dạng chung với
+  k1 / b); `gap-6` khối 08 vs `gap-5` khối 03 / 06; **Thy quyết**: khối điều khiển dài ~1.050px (1440) / ~1.900px (375)
+  trước "Answer" → nâng 5 nhãn bước lên vai heading thật (h3) để quét?
+- *Docs (consistency-auditor)*: bảng bản đồ bước hàng 9 (`ui-contract-audit.md` mục `/rag-pipeline`) còn ghi "Còn: lọc
+  gần trùng / Haiku, MMR → commit 3".
+- **Đề xuất luật (code-reviewer, lặp lần 2 — "câu cũ đúng ở trạng thái cũ, sai khi bước mới mở trạng thái mới":
+  "never removes", "keeps its rank")**: mỗi bước pipeline mới → grep câu chú giải / Method có `keeps`, `never`, `always`,
+  `only` quanh đối tượng bước đó chạm, và test tham số hoá cho trạng thái mới; nhánh đặc biệt của engine (≤ 1 dòng, rỗng)
+  phải có ca trong test lớp trang. **ux-reviewer**: `ux-shots` thêm phép đo thanh tỉ lệ Key number ≥ 24px + nowrap không
+  vượt cha, kèm trang mẫu + 1 trạng thái tương tác. Cả hai cần Thy duyệt phạm vi (luật máy = việc riêng).
+
+*Review vòng 2 commit 3* — 0 CHẶN (code, copy, ux, consistency-auditor; agent mới, chỉ soát 4 bản sửa). code-reviewer
+quét engine thật (6.384 lần chạy có MMR: `tiedAtPick` null chỉ khi MMR nhận ≤ 1 đoạn, 780 lần; không lọc thì 0 dòng đuôi
+đổi hạng). NIT mới:
+- *Chữ*: chú giải đuôi khi có lọc "counted again" vs Method "numbered again" (một khái niệm hai tên) + nên thêm "so it can
+  differ from its rank in block 07" (**Thy chọn** a / b); 34% dòng đuôi (2.440 / 7.100) vẫn giữ hạng vì đoạn bị bỏ nằm
+  dưới → "may change after the filters drop passages above it"; Method "below the top N" bỏ sót đoạn hoà với đoạn thứ N,
+  "when reranking is on" thừa; bản đồ bước 9 một câu ~60 từ, "nearly copy" → "nearly duplicate" (**Thy chọn** tách 2
+  câu hay giữ giọng 1 câu như các bước khác); "· · not reranked" (có từ commit 2).
+- *Trình bày (ux, máy đo PASS 0 vi phạm, gợi ý không đổi)*: MMR nhận 1 đoạn vẫn hiện mục chú giải "Moved by reranking or
+  MMR" (6 dòng ở 375) dù không có mũi tên → chỉ hiện khi có ≥ 1 mũi tên, hoặc không gắn dấu MMR khi MMR nhận ≤ 1 đoạn;
+  `MOVED_RULE` chỉ nêu một lý do không mũi tên (khoảng chồng nhau).
+- *Test (code-reviewer)*: phần nối `picked` / `filtered` vào component chưa có test (gỡ dây nối vẫn xanh) — giới hạn đã
+  biết, cùng NIT test nối dây của commit 1–2.
+- **Đề xuất luật (code-reviewer)**: nhãn hiển thị đọc từ trường engine đặt riêng cho bước, không suy từ "có mặt trong
+  output" (lỗi `mmrPicked`).
+
+**Commit 4 — PR 4a (thuật ngữ, bản đồ, ảnh README + 5 lựa chọn chữ, 2026-12-10).** Thy chọn 2026-12-10 "làm commit 4
+theo đề xuất" — cả 5 phương án Claude khuyên, lý do:
+- Câu trả lời khi bật nhiều bước: **giữ kể đủ tên bước** (không "With these 4 steps on") — người đọc mới không phải nhớ
+  "4 bước" là bước nào.
+- Limits khối 08 **thêm rủi ro ADR-0041**: đoạn chung khoảng hạng đứng theo thứ tự cố định (mã chunk, `rank.ts`), lọc
+  gần trùng chỉ so với đoạn đã giữ ở trên → trong 2 đoạn gần trùng nhau, chỉ đoạn đứng sau có thể bị bỏ vì đoạn kia; thứ
+  tự đó, không phải nội dung, quyết định (bản cuối sau review vòng 2).
+- **5 tên bước khối 08 thành tiêu đề h3 thật** (20px, vai "tiêu đề mục trong khối" như `SubSection`), câu "làm gì" xuống
+  dòng ghi chú (`POST_STEPS`) — khối điều khiển dài ~1.050px (1440), cần quét được. `ux-shots` PASS, số gợi ý trang RAG
+  không đổi (375: 88, 1440: 3).
+- Chú giải đuôi "not reranked" khi có lọc: **thêm vế** "so it can differ from its rank in block 07" (phương án a).
+- Bản đồ bước 9: **tách 2 câu**, "nearly copy" → "nearly duplicate".
+
+Phần thẻ mục (4): thuật ngữ — "Hybrid" hết "by rank, not by score" (sai từ commit 1), mục mới "Weighted fusion, DBSF",
+"Metadata filter", "Haiku relevance filter", "Near-duplicate filter", "MMR", "Rank going in, arrow (▲ / ▼)"; nhóm 3
+"Reranking" → "After retrieval" (mọi bước khối 08). Bản đồ: ghi chú Stage 2 thêm "rerank, filter or reorder". README ×3:
+chú thích ảnh kể bước viết lại câu hỏi, lọc metadata, các bước sau khi tìm; dòng AI / LLM bỏ "rewrites are stored for a
+later version" (sai từ PR 3a — khối 06 đã tìm bằng câu viết lại); Tech stack "RRF / weighted / DBSF fusion, …, filters,
+MMR". Ảnh `docs/screenshots/rag-pipeline.png` chụp lại. `docs/claude/architecture.md` nhắc khối 08; bảng bản đồ bước
+hàng 9 ở trên hết "Còn: … → commit 3". Tự kiểm: 13 trạng thái khối 08 × 1440 + 375 (0 lỗi console), tràn dòng đoạn 0
+ở 375 / 768 / 1024 / 1440.
+
+*Review vòng 1 commit 4* (code, copy, ux) — 2 CHẶN đã sửa: (1) bản đồ bước 9 "nearly duplicate a passage ranked above
+them" sai luật engine — `nearDuplicateFilter` chỉ so với đoạn **đã giữ** (A ~ B, B ~ C, A ≁ C: B bị bỏ, C được giữ) →
+"kept above them" (copy; code + ux cùng thấy, xếp NIT); (2) dòng Limits mới "Tied passages are listed in a fixed order
+that has nothing to do with the question" sai với hoà ở một lượt chọn MMR (theo thứ tự bước trước, phụ thuộc câu hỏi; λ
+= 0 lượt đầu mọi giá trị 0) → hằng `TIED_NEAR_DUPLICATE_LIMIT` chỉ nói đoạn chung khoảng hạng ("3–4", theo vị trí khi
+chia), gọi tên "the near-duplicate filter" (code). Test cho cả hai, đỏ khi gỡ. ux-reviewer: máy đo PASS, 0 CHẶN; 5 h3
+mới đo 20px w600 ở 3 khổ, thứ bậc h2 → h3 → box-title không nhảy cấp, số gợi ý không đổi.
+
+**NIT vòng 1 commit 4 (không sửa trong commit này, Thy xem):**
+- *Chữ (copy + code)*: thuật ngữ Metadata filter "topic, month **or** part … matches" đọc như HOẶC giữa trường — engine
+  VÀ giữa trường (`METADATA_RULES` nói đúng) → "matches every field you set"; câu đó cũng nên nói điểm weighted / DBSF
+  có thể đổi (chuẩn hoá trên đoạn còn lại); ghi chú Stage 2 "find" thiếu tân ngữ, 2 chữ "then", gợi ý lọc metadata chạy
+  sau bước tìm; "below 2" ở bước 9 gõ tay (nên `RERANK_KEEP_MIN_SCORE`, có từ trước); Hybrid lặp "combines" 3 lần;
+  DBSF "spread" → "standard deviation", "as Qdrant does" → "with Qdrant’s formula" (tập tính μ, σ khác Qdrant); lead
+  nhóm 3 "The steps block 08 can run" đọc vấp; Reranking "a second model" (dense cũng là model) → "a slower model that
+  reads the question and each passage together"; `notRerankedRule` một câu 4 ý → tách 2 câu; README chú thích "choose …
+  a rewrite" → "a way to rewrite", "two filters" → kể tên; README dòng AI / LLM "instead of the question" — Expand /
+  Step-back tìm kèm câu gốc, HyDE là bài giả → "the page can search with".
+- *Trình bày (ux)*: `Step` tự dựng phần đầu của `SubSection` (2 nhịp cho cùng vai h3 trong khối 08) → biến thể
+  `compact` của `SubSection` (C2); tên nhóm nút (`ToggleGroup label`) trùng tiêu đề h3 → trình đọc màn hình đọc 2 lần
+  (cần `aria-labelledby`, sửa `AppBlock.tsx`); ghi chú lọc Haiku 2 câu dồn 2 số → tách 2 dòng.
+- *Test (code)*: test thứ tự chỉ kiểm hằng `POST_STEPS`, thứ tự hiển thị viết tay trong JSX (đổi chỗ 2 `<Step>` vẫn
+  xanh); câu thuật ngữ mới không có test.
+- **Thy quyết**: (a) một tên cho dấu ▲ / ▼ — thuật ngữ "Rank going in, arrow" vs chú giải `MOVED_NAME` "Moved by
+  reranking or MMR" (copy khuyên đổi thuật ngữ cho khớp chú giải); (b) λ mặc định ghi "LangChain’s default" thay "a
+  design choice"; (c) README "10 fixed questions" chưa nhắc câu tự gõ (từ PR 3b) — để PR chạm README sau; (d) vị trí
+  ANSWER khối 08 sau ~1.050px điều khiển (C1; ux khuyên thêm dòng tóm tắt ANSWER dưới câu mục đích, giữ `AnswerRow` sau
+  các bước) — PR 4b hoặc PR bố cục riêng.
+- **Đề xuất luật (code, lỗi "tied" 2 nghĩa lần 2)**: mọi câu chung về "tied passages" ở khối 08 phải nói loại hoà (chung
+  khoảng hạng hay hoà ở lượt chọn MMR) — `[[forbid]]` hoặc rule; cần Thy duyệt phạm vi.
+
+*Review vòng 2 commit 4* (agent mới, chỉ phần vừa sửa) — copy-reviewer 0 CHẶN; code-reviewer 2 CHẶN cùng gốc với chặn
+(1) vòng 1, đã sửa: lọc gần trùng chỉ so với đoạn **đã giữ**, nên đoạn xếp trước vẫn có thể bị bỏ (A ~ B, B ~ C, A ≁ C,
+B và C hoà: B bị bỏ, C được giữ — test engine `test_near_duplicate_filter_compares_only_with_kept_passages`): (1)
+`TIED_NEAR_DUPLICATE_LIMIT` "keeps the one listed first" → "compares a passage only with the passages kept above it, so
+… only the one listed second can be dropped because of the other"; (2) thuật ngữ Near-duplicate filter "The passage that
+ranks higher is the one kept" → "Of two near-duplicates, only the one listed lower can be dropped because of the other".
+Test trang khoá câu mới, cấm "keeps the one listed first".
+
+**NIT vòng 2 commit 4:** bản đồ bước 9 "each passage that reranking or MMR moves shows how far it moved" rộng hơn engine
+(không mũi tên khi khoảng hạng chồng nhau — `MOVED_RULE` nói "may not have moved") → "clearly moved" (**Thy chọn**); câu
+2 bước 9 dồn 3 ý (MMR, mũi tên, cắt K) → tách 3 câu (**Thy chọn**); vế "drop passages Claude Haiku scored" thiếu "that"
+song song với vế sau; test `TIED_NEAR_DUPLICATE_LIMIT` không kiểm hằng nằm trong `postLimits` (hàm ở `.tsx`, driver chỉ
+nạp `ragPage.ts` → chuyển `postLimits` sang `ragPage.ts`). **Đề xuất luật (code, lỗi "lọc gần trùng giữ đoạn xếp trên"
+lần 2)**: `[[forbid]]` cho "ranks higher is the one kept" / "keeps the one listed first" / "ranked above them" trong
+`src/dashboard/**`, kèm câu đúng cùng từ khoá làm ca không chặn nhầm — cần Thy duyệt phạm vi.
+
+*Review vòng 3 commit 4* (agent mới, trần 3 vòng) — copy-reviewer 0 CHẶN (2 câu đúng engine, kể cả chuỗi A ~ B ~ C và
+hoà); code-reviewer quét mọi câu hiển thị về lọc gần trùng (`src/dashboard/src` + README ×3): 0 câu sai, nhưng 1 CHẶN ở
+**comment code** (không hiện trên trang) trên `TIED_NEAR_DUPLICATE_LIMIT` còn ghi "Lọc gần trùng giữ đoạn đứng trước" —
+đã sửa thành "chỉ so với đoạn ĐÃ GIỮ đứng trước…". Theo quy tắc (vòng 3 còn CHẶN → dừng, báo Thy): báo Thy, chưa chạy
+vòng 4. **NIT vòng 3:** Limits "listed second" vs thuật ngữ "listed lower" (2 tên; "second" dễ đọc thành hạng 2) +
+câu Limits 3 ý, "decides it" mơ hồ → tách câu, "only the lower one … decides which"; ADR-0041 dòng 334 / 359 "lọc gần
+trùng giữ đoạn đứng trước" cùng lỗi (ADR đã chốt — đính chính khi PR sau chạm ADR-0041; bảng dòng 216 ghi đúng "đã
+giữ"); câu thuật ngữ Near-duplicate trong `.tsx` không có test (luật `[[forbid]]` đề xuất ở vòng 2 sẽ giữ được).
