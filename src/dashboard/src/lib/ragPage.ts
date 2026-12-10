@@ -132,9 +132,10 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     optional: true,
     status: "on-page",
     // RAG PR 4a commit 2: khối riêng 08 — thanh kéo N / K, hạng trước rerank + mũi tên đổi hạng. Commit 3: lọc Haiku,
-    // lọc gần trùng, MMR (Thy chọn 2026-12-10: cùng khối 08)
+    // lọc gần trùng, MMR (Thy chọn 2026-12-10: cùng khối 08). Commit 4 (Thy chọn 2026-12-10): tách 2 câu, "nearly copy"
+    // → "nearly duplicate"
     block: "post",
-    what: "Can rerank the top N passages with a cross-encoder or Claude Haiku, drop passages Claude Haiku scored below 2 (not even a partial answer) or that nearly copy one above them, and reorder the list so the top passages differ more (MMR); each reranked or reordered passage shows how far it moved, and the final list is cut to the top K.",
+    what: "Can rerank the top N passages with a cross-encoder or Claude Haiku, then drop passages Claude Haiku scored below 2 (not even a partial answer) or that nearly duplicate a passage kept above them. Can then reorder the list so the top passages differ more (MMR); each passage that reranking or MMR moves shows how far it moved, and the final list is cut to the top K.",
   },
   {
     number: 10,
@@ -929,7 +930,8 @@ export function mmrPicked(step: ReorderStep | null): Set<number> {
 // commit 3: post, Q2, cross-encoder + lọc Haiku → "rank 7" thay hạng 33)
 export function notRerankedRule(n: number, filtered: boolean): string {
   return filtered
-    ? `outside the top ${n}; it keeps its score and order from retrieval and has no arrow, but its rank is counted again after the filters drop passages.`
+    ? // Thy chọn 2026-12-10 (NIT vòng 2 commit 3, phương án a): thêm hậu quả người xem thấy
+      `outside the top ${n}; it keeps its score and order from retrieval and has no arrow, but its rank is counted again after the filters drop passages, so it can differ from its rank in block ${ragNumber("passages")}.`
     : `outside the top ${n}; it keeps its rank and score from retrieval, and has no arrow.`;
 }
 
@@ -952,9 +954,30 @@ export const MOVED_RULE =
 // Thanh kéo ngưỡng gần trùng (0,50–1,00 bước 0,01) và λ (0–1 bước 0,05), vị trí nguyên / 100 (Luật chung 5)
 export const NEAR_DUPLICATE_SLIDER = { min: 50, max: 100, step: 1, start: NEAR_DUPLICATE_DEFAULT } as const;
 export const LAMBDA_SLIDER = { min: 0, max: 100, step: 5, start: LAMBDA_DEFAULT } as const;
-export const HAIKU_FILTER_LABEL = `Haiku relevance filter (drops passages Claude Haiku scored below ${RERANK_KEEP_MIN_SCORE})`;
-export const NEAR_DUPLICATE_LABEL = "Near-duplicate filter (drops a passage too similar to one kept above it)";
-export const MMR_LABEL = "MMR (reorders the list so the top passages differ more)";
+// Tên + một câu "làm gì" của 5 bước khối 08 theo thứ tự pipeline. Commit 4 (Thy chọn 2026-12-10): tên thành tiêu đề h3
+// thật để quét được khối điều khiển dài ~1.050px (1440) — câu "làm gì" xuống dòng ghi chú, không nhồi vào tiêu đề
+export const POST_STEPS = [
+  { key: "rerank", title: "Reranking", what: "Rescores the top of the list with a second model." },
+  {
+    key: "haiku-filter",
+    title: "Haiku relevance filter",
+    what: `Drops passages Claude Haiku scored below ${RERANK_KEEP_MIN_SCORE}.`,
+  },
+  { key: "near-duplicate", title: "Near-duplicate filter", what: "Drops a passage too similar to one kept above it." },
+  { key: "mmr", title: "MMR (maximal marginal relevance)", what: "Reorders the list so the top passages differ more." },
+  { key: "top-k", title: "Top-K cut", what: "Sets how long the final list is." },
+] as const;
+export type PostStepKey = (typeof POST_STEPS)[number]["key"];
+
+// Limits khối 08 — Thy chọn 2026-12-10 (commit 4): rủi ro chấp nhận của ADR-0041. Lọc gần trùng chỉ so với đoạn
+// ĐÃ GIỮ đứng trước, nên trong 2 đoạn gần trùng chỉ đoạn đứng sau có thể bị bỏ vì đoạn kia; đoạn chung khoảng hạng đứng
+// theo mã chunk (`rank.ts:27#rankRange`), nên mã chunk quyết định đoạn nào có thể bị bỏ.
+// code-reviewer vòng 1 (chặn): chỉ nói loại hoà "chung khoảng hạng" — hoà ở một lượt chọn MMR theo thứ tự bước trước,
+// thứ tự đó phụ thuộc câu hỏi (lọc gần trùng chạy trước MMR nên chỉ gặp loại thứ nhất)
+export const TIED_NEAR_DUPLICATE_LIMIT =
+  // code-reviewer vòng 2 (chặn): "keeps the one listed first" sai — lọc chỉ so với đoạn ĐÃ GIỮ; A ~ B, B ~ C, A ≁ C với
+  // B, C hoà → B bị bỏ, C được giữ (test engine `test_near_duplicate_filter_compares_only_with_kept_passages`)
+  "Passages that share a rank range (such as “3–4”) are listed by their position in the chunking, an order that has nothing to do with the question. The near-duplicate filter compares a passage only with the passages kept above it, so of two such passages that nearly duplicate each other, only the one listed second can be dropped because of the other: that order, not their content, decides it.";
 export const THRESHOLD_LABEL = "Threshold: the cosine at which a passage counts as a near-duplicate";
 export const LAMBDA_LABEL = "λ: how much relevance counts against variety";
 

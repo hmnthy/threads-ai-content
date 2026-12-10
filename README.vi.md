@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/hmnthy/threads-ai-content/actions/workflows/ci.yml/badge.svg)](https://github.com/hmnthy/threads-ai-content/actions/workflows/ci.yml)
 ![Status](https://img.shields.io/badge/status-in%20progress-orange)
-![Tests](https://img.shields.io/badge/tests-1650%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1653%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
 > The algorithm, read back to you.
@@ -64,7 +64,7 @@ Sản phẩm qua 5 bước — từ tuyên ngôn tới các chủ đề khám ph
 
 <p align="center">
   <img src="docs/screenshots/rag-pipeline.png" alt="RAG pipeline: a map of the nine pipeline steps with what this page covers, then how the content units are loaded" width="820"><br>
-  <sub><b>5. RAG pipeline</b> — bản đầu của demo truy xuất trên 19 content unit đóng băng và 10 câu hỏi cố định: bản đồ 9 bước của một pipeline RAG chuẩn cho biết trang làm bước nào; xem mỗi content unit được nạp từ thread Threads thế nào, rồi chọn cách chia đoạn, cách tìm BM25 / dense / hybrid và bộ xếp lại (cross-encoder hoặc Claude Haiku), rồi xem đáp án đúng đứng hạng mấy. Trang chỉ xếp hạng đoạn nguồn, không viết câu trả lời.</sub>
+  <sub><b>5. RAG pipeline</b> — bản đầu của demo truy xuất trên 19 content unit đóng băng và 10 câu hỏi cố định: bản đồ 9 bước của một pipeline RAG chuẩn cho biết trang làm bước nào; xem mỗi content unit được nạp từ thread Threads thế nào, rồi chọn cách chia đoạn, cách viết lại câu hỏi, cách tìm BM25 / dense / hybrid kèm bộ lọc metadata tuỳ chọn, và các bước sau khi tìm (xếp lại bằng cross-encoder hoặc Claude Haiku, hai bộ lọc, MMR), rồi xem đáp án đúng đứng hạng mấy. Trang chỉ xếp hạng đoạn nguồn, không viết câu trả lời.</sub>
 </p>
 
 ---
@@ -119,7 +119,7 @@ Liệt kê đúng trạng thái thật của code hiện tại — không hứa 
 | Package manager | uv (`pyproject.toml` + `uv.lock`) | Đã có |
 | Threads API client | httpx (async) | Đã có |
 | Validation | Pydantic v2 | Đã có |
-| AI / LLM | Claude API (`claude-sonnet-5-5`, gán tên cluster; `claude-haiku-5-5` cho demo RAG, tính sẵn: bản dịch tiếng Anh của mọi đoạn, câu ngữ cảnh cho mọi đoạn không phải cả content unit (BM25 tìm kèm được), và điểm liên quan 0–3 cho mọi cặp câu hỏi–đoạn; câu hỏi viết lại đã lưu cho bản sau của trang) | Đã có |
+| AI / LLM | Claude API (`claude-sonnet-5-5`, gán tên cluster; `claude-haiku-5-5` cho demo RAG, tính sẵn: bản dịch tiếng Anh của mọi đoạn, câu ngữ cảnh cho mọi đoạn không phải cả content unit (BM25 tìm kèm được), điểm liên quan 0–3 cho mọi cặp câu hỏi–đoạn, và các câu hỏi viết lại mà trang có thể tìm thay câu hỏi gốc) | Đã có |
 | Dashboard | Next.js 16 + Tailwind v4, chart HTML/CSS tự dựng (SVG cho biểu đồ views theo ngày) + Plotly (bản đồ topic 3D) | Đã có |
 | Database | SQLite — 1 file, 1 tiến trình ghi; knowledge base cũng sẽ nằm trong đó | Đã có |
 | Metric scoring | Kiến trúc 6 index (popularity/engagement/share rate/conversation/velocity/longevity) | Đã có |
@@ -128,7 +128,7 @@ Liệt kê đúng trạng thái thật của code hiện tại — không hứa 
 | Topic discovery | UMAP + HDBSCAN (clustering không giám sát) | Đã có |
 | Code quality | ruff (lint+format), mypy (strict), pytest, pre-commit | Đã có |
 | Fixed-category classification | SVM-RBF + Logistic Regression (bậc thang baseline so với cluster không giám sát) | Nghiên cứu, chưa bắt đầu |
-| Demo RAG pipeline | Tính sẵn một lần: độ tương đồng OpenAI `text-embedding-3-small` (qua API OpenAI), điểm cross-encoder `bge-reranker-v2-m3` (GPU laptop), output Claude Haiku (qua API Anthropic); xếp hạng trong trình duyệt (BM25, trộn RRF, thứ tự rerank) bằng TypeScript; file dữ liệu trên Vercel Blob riêng tư | Đã có (bản đầu) |
+| Demo RAG pipeline | Tính sẵn một lần: độ tương đồng OpenAI `text-embedding-3-small` (qua API OpenAI), điểm cross-encoder `bge-reranker-v2-m3` (GPU laptop), output Claude Haiku (qua API Anthropic); xếp hạng trong trình duyệt (BM25, trộn RRF / weighted / DBSF, thứ tự rerank, bộ lọc, MMR) bằng TypeScript; file dữ liệu trên Vercel Blob riêng tư | Đã có (bản đầu) |
 | Knowledge base retrieval | SQLite FTS5 (BM25) + dense embedding + cross-encoder reranker | Tiếp theo |
 
 ## Kiến trúc

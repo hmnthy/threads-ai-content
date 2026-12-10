@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/hmnthy/threads-ai-content/actions/workflows/ci.yml/badge.svg)](https://github.com/hmnthy/threads-ai-content/actions/workflows/ci.yml)
 ![Status](https://img.shields.io/badge/status-in%20progress-orange)
-![Tests](https://img.shields.io/badge/tests-1650%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1653%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
 > The algorithm, read back to you.
@@ -63,7 +63,7 @@ The product in five steps — from the pitch to the discovered topics, how each 
 
 <p align="center">
   <img src="docs/screenshots/rag-pipeline.png" alt="RAG pipeline: a map of the nine pipeline steps with what this page covers, then how the content units are loaded" width="820"><br>
-  <sub><b>5. RAG pipeline</b> — a first version of a retrieval demo on 19 frozen content units and 10 fixed questions: a map of the nine steps of a standard RAG pipeline shows which ones the page covers; see how each content unit is loaded from its Threads thread, then choose the chunking, BM25 / dense / hybrid retrieval and a reranker (cross-encoder or Claude Haiku), and see where the correct answer lands. It ranks source passages only; no answer is written.</sub>
+  <sub><b>5. RAG pipeline</b> — a first version of a retrieval demo on 19 frozen content units and 10 fixed questions: a map of the nine steps of a standard RAG pipeline shows which ones the page covers; see how each content unit is loaded from its Threads thread, then choose the chunking, a rewrite of the question, BM25 / dense / hybrid retrieval with an optional metadata filter, and the steps after retrieval (reranking with a cross-encoder or Claude Haiku, two filters, MMR), and see where the correct answer lands. It ranks source passages only; no answer is written.</sub>
 </p>
 
 ---
@@ -116,7 +116,7 @@ Shown as it actually stands today — nothing implied that isn't built yet.
 | Package manager | uv (`pyproject.toml` + `uv.lock`) | Live |
 | Threads API client | httpx (async) | Live |
 | Validation | Pydantic v2 | Live |
-| AI / LLM | Claude API (`claude-sonnet-5-5`, cluster labeling; `claude-haiku-5-5` for the RAG demo, precomputed: an English translation of every passage, a context sentence for every passage that is not a whole content unit (BM25 can search with it), and a 0–3 relevance score for every question–passage pair; its question rewrites are stored for a later version of the page) | Live |
+| AI / LLM | Claude API (`claude-sonnet-5-5`, cluster labeling; `claude-haiku-5-5` for the RAG demo, precomputed: an English translation of every passage, a context sentence for every passage that is not a whole content unit (BM25 can search with it), a 0–3 relevance score for every question–passage pair, and the question rewrites the page can search instead of the question) | Live |
 | Dashboard | Next.js 16 + Tailwind v4, hand-built HTML/CSS charts (SVG for the daily-views chart) + Plotly (3D topic map) | Live |
 | Database | SQLite — one file, one writer; the knowledge base will live in it too | Live |
 | Metric scoring | 6-index architecture (popularity/engagement/share rate/conversation/velocity/longevity) | Live |
@@ -125,7 +125,7 @@ Shown as it actually stands today — nothing implied that isn't built yet.
 | Topic discovery | UMAP + HDBSCAN (unsupervised clustering) | Live |
 | Code quality | ruff (lint+format), mypy (strict), pytest, pre-commit | Live |
 | Fixed-category classification | SVM-RBF + Logistic Regression (baseline ladder vs. the unsupervised clusters) | Research, not started |
-| RAG pipeline demo | Computed once in advance: OpenAI `text-embedding-3-small` similarities (OpenAI API), `bge-reranker-v2-m3` cross-encoder scores (laptop GPU), Claude Haiku outputs (Anthropic API); ranked in the browser (BM25, RRF fusion, reranking order) in TypeScript; data file on private Vercel Blob | Live (first version) |
+| RAG pipeline demo | Computed once in advance: OpenAI `text-embedding-3-small` similarities (OpenAI API), `bge-reranker-v2-m3` cross-encoder scores (laptop GPU), Claude Haiku outputs (Anthropic API); ranked in the browser (BM25, RRF / weighted / DBSF fusion, reranking order, filters, MMR) in TypeScript; data file on private Vercel Blob | Live (first version) |
 | Knowledge base retrieval | SQLite FTS5 (BM25) + dense embeddings + cross-encoder reranker | Next |
 
 ## Architecture

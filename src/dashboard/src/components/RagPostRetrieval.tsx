@@ -9,25 +9,25 @@
 // dòng (thẻ phạm vi PR 4a); phần dựng danh sách + chú giải ở lại đó vì dùng chung với khối 07.
 import type { ReactNode } from "react";
 
-import { ActionButton, ControlLabel, RangeSlider, ToggleGroup, TYPE, type MethodStep } from "@/components/AppBlock";
+import { ActionButton, H, RangeSlider, ToggleGroup, TYPE, type MethodStep } from "@/components/AppBlock";
 import type { Rerank } from "@/lib/ragDemo/rerank.ts";
 import {
   droppedNote,
-  HAIKU_FILTER_LABEL,
   haikuFilterNote,
   LAMBDA_LABEL,
   LAMBDA_OFF,
   LAMBDA_SLIDER,
   lambdaNote,
-  MMR_LABEL,
-  NEAR_DUPLICATE_LABEL,
   NEAR_DUPLICATE_SLIDER,
   nearDuplicateNote,
+  POST_STEPS,
+  type PostStepKey,
   ragNumber,
   RERANKS_SHOWN,
   sliderNumber,
   THRESHOLD_LABEL,
   THRESHOLD_OFF,
+  TIED_NEAR_DUPLICATE_LIMIT,
   TOP_K_LABEL,
   TOP_K_SLIDER,
   TOP_N_LABEL,
@@ -87,7 +87,7 @@ export function PostRetrievalControls({
   const moved = (Object.keys(defaults) as (keyof typeof defaults)[]).some((key) => settings[key] !== defaults[key]);
   return (
     <div className="flex flex-col gap-6">
-      <Step label="Reranking (rescores the top of the list with a second model)">
+      <Step id="rerank">
         <ToggleGroup
           label="Reranking"
           options={(["none", "cross_encoder", "haiku"] as const).map((key) => ({
@@ -115,7 +115,7 @@ export function PostRetrievalControls({
         </Slider>
         <Note>{topNNote(reranking)}</Note>
       </Step>
-      <Step label={HAIKU_FILTER_LABEL}>
+      <Step id="haiku-filter">
         <ToggleGroup
           label="Haiku relevance filter"
           options={ON_OFF.map((option) => ({ ...option, disabled: haikuOffReason !== null && option.key === "on" }))}
@@ -128,7 +128,7 @@ export function PostRetrievalControls({
         {haikuDropped !== null ? <Note>{droppedNote(haikuDropped.dropped, haikuDropped.received)}</Note> : null}
         <Note>{haikuFilterNote(haikuPairs.low, haikuPairs.pairs)}</Note>
       </Step>
-      <Step label={NEAR_DUPLICATE_LABEL}>
+      <Step id="near-duplicate">
         <ToggleGroup
           label="Near-duplicate filter"
           options={ON_OFF}
@@ -151,7 +151,7 @@ export function PostRetrievalControls({
         {nearDropped !== null ? <Note>{droppedNote(nearDropped.dropped, nearDropped.received)}</Note> : null}
         <Note>{nearDuplicateNote(settings.threshold, highestCosine)}</Note>
       </Step>
-      <Step label={MMR_LABEL}>
+      <Step id="mmr">
         <ToggleGroup
           label="MMR"
           options={ON_OFF}
@@ -173,7 +173,7 @@ export function PostRetrievalControls({
         {!settings.mmr ? <Note>{LAMBDA_OFF}</Note> : null}
         <Note>{lambdaNote()}</Note>
       </Step>
-      <Step label="Top-K cut (how long the final list is)">
+      <Step id="top-k">
         <Slider>
           <RangeSlider
             label={TOP_K_LABEL}
@@ -198,10 +198,18 @@ export function PostRetrievalControls({
   );
 }
 
-function Step({ label, children }: { label: string; children: ReactNode }) {
+// Mỗi bước: tiêu đề h3 thật (vai "tiêu đề mục trong khối", 20px — Thy chọn 2026-12-10, commit 4) + một câu "làm gì"
+// ở vai ghi chú, rồi nút / thanh kéo của bước
+function Step({ id, children }: { id: PostStepKey; children: ReactNode }) {
+  const step = POST_STEPS.find((entry) => entry.key === id)!;
   return (
     <div className="flex flex-col gap-2">
-      <ControlLabel>{label}</ControlLabel>
+      <div className="flex flex-col gap-1">
+        <H level={3} className={TYPE.h3}>
+          {step.title}
+        </H>
+        <p className={`m-0 ${TYPE.note}`}>{step.what}</p>
+      </div>
       {children}
     </div>
   );
@@ -292,5 +300,6 @@ export function postLimits(highest: number | null): string[] {
       : [
           `Across all chunking methods, the highest cosine between two passages is ${highest.toFixed(3)}, so at the default threshold of ${sliderNumber(NEAR_DUPLICATE_SLIDER.start)} the near-duplicate filter drops nothing in this demo; lower the threshold to see it work.`,
         ]),
+    TIED_NEAR_DUPLICATE_LIMIT,
   ];
 }

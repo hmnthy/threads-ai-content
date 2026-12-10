@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/hmnthy/threads-ai-content/actions/workflows/ci.yml/badge.svg)](https://github.com/hmnthy/threads-ai-content/actions/workflows/ci.yml)
 ![Status](https://img.shields.io/badge/status-in%20progress-orange)
-![Tests](https://img.shields.io/badge/tests-1650%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1653%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
 > The algorithm, read back to you.
@@ -69,7 +69,7 @@ Le produit en cinq étapes — du pitch jusqu'aux sujets découverts, à la faç
 
 <p align="center">
   <img src="docs/screenshots/rag-pipeline.png" alt="RAG pipeline: a map of the nine pipeline steps with what this page covers, then how the content units are loaded" width="820"><br>
-  <sub><b>5. RAG pipeline</b> — première version d'une démo de recherche sur 19 content units figées et 10 questions fixes : une carte des neuf étapes d'un pipeline RAG standard indique celles que la page couvre ; voir comment chaque content unit est chargée depuis son fil Threads, puis choisir le découpage, la recherche BM25 / dense / hybride et un reranker (cross-encoder ou Claude Haiku), puis voir à quel rang arrive la bonne réponse. La page classe seulement des passages sources ; aucune réponse n'est rédigée.</sub>
+  <sub><b>5. RAG pipeline</b> — première version d'une démo de recherche sur 19 content units figées et 10 questions fixes : une carte des neuf étapes d'un pipeline RAG standard indique celles que la page couvre ; voir comment chaque content unit est chargée depuis son fil Threads, puis choisir le découpage, une reformulation de la question, la recherche BM25 / dense / hybride avec un filtre de métadonnées facultatif, et les étapes après la recherche (reranking par un cross-encoder ou Claude Haiku, deux filtres, MMR), puis voir à quel rang arrive la bonne réponse. La page classe seulement des passages sources ; aucune réponse n'est rédigée.</sub>
 </p>
 
 ---
@@ -126,7 +126,7 @@ l'est pas.
 | Gestionnaire de paquets | uv (`pyproject.toml` + `uv.lock`) | En ligne |
 | Client API Threads | httpx (async) | En ligne |
 | Validation | Pydantic v2 | En ligne |
-| IA / LLM | Claude API (`claude-sonnet-5-5`, nommage des clusters ; `claude-haiku-5-5` pour la démo RAG, précalculé : une traduction anglaise de chaque passage, une phrase de contexte pour chaque passage qui n'est pas un content unit entier (BM25 peut chercher avec), et un score de pertinence 0–3 pour chaque paire question–passage ; ses reformulations de questions sont stockées pour une version ultérieure de la page) | En ligne |
+| IA / LLM | Claude API (`claude-sonnet-5-5`, nommage des clusters ; `claude-haiku-5-5` pour la démo RAG, précalculé : une traduction anglaise de chaque passage, une phrase de contexte pour chaque passage qui n'est pas un content unit entier (BM25 peut chercher avec), un score de pertinence 0–3 pour chaque paire question–passage, et les reformulations de questions que la page peut chercher à la place de la question) | En ligne |
 | Dashboard | Next.js 16 + Tailwind v4, graphiques HTML/CSS faits main (SVG pour le graphique des vues par jour) + Plotly (carte des sujets en 3D) | En ligne |
 | Base de données | SQLite — un fichier, un seul processus d'écriture ; la base de connaissances y vivra aussi | En ligne |
 | Scoring des métriques | Architecture à 6 indices (popularité/engagement/taux de partage/conversation/vélocité/longévité) | En ligne |
@@ -135,7 +135,7 @@ l'est pas.
 | Découverte de sujets | UMAP + HDBSCAN (clustering non supervisé) | En ligne |
 | Qualité du code | ruff (lint+format), mypy (strict), pytest, pre-commit | En ligne |
 | Classification à catégories fixes | SVM-RBF + Régression logistique (échelle de baselines vs. clusters non supervisés) | Recherche, non commencé |
-| Démo RAG pipeline | Calculé une fois à l'avance : similarités OpenAI `text-embedding-3-small` (API OpenAI), scores du cross-encoder `bge-reranker-v2-m3` (GPU du laptop), sorties de Claude Haiku (API Anthropic) ; classement dans le navigateur (BM25, fusion RRF, ordre du reranking) en TypeScript ; fichier de données sur Vercel Blob privé | En ligne (première version) |
+| Démo RAG pipeline | Calculé une fois à l'avance : similarités OpenAI `text-embedding-3-small` (API OpenAI), scores du cross-encoder `bge-reranker-v2-m3` (GPU du laptop), sorties de Claude Haiku (API Anthropic) ; classement dans le navigateur (BM25, fusion RRF / pondérée / DBSF, ordre du reranking, filtres, MMR) en TypeScript ; fichier de données sur Vercel Blob privé | En ligne (première version) |
 | Recherche dans la base de connaissances | SQLite FTS5 (BM25) + embeddings denses + reranker cross-encoder | Prochaine étape |
 
 ## Architecture

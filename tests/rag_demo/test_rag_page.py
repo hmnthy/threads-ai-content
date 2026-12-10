@@ -1947,5 +1947,50 @@ def test_not_reranked_rule_says_filters_count_the_rank_again(tmp_path: Path) -> 
     assert got == [
         "outside the top 20; it keeps its rank and score from retrieval, and has no arrow.",
         "outside the top 20; it keeps its score and order from retrieval and has no arrow, but "
-        "its rank is counted again after the filters drop passages.",
+        "its rank is counted again after the filters drop passages, so it can differ from its "
+        "rank in block 07.",
     ]
+
+
+def test_pipeline_map_step_9_is_two_sentences(tmp_path: Path) -> None:
+    # Thy chọn 2026-12-10 (commit 4): câu ~60 từ tách 2 câu; "nearly copy" → "nearly duplicate"
+    [steps] = call(tmp_path, [{"const": "PIPELINE_STEPS"}])
+    what = next(step for step in steps if step["number"] == 9)["what"]
+    assert what.count(". ") == 1
+    assert what.endswith(".")
+    assert "nearly duplicate" in what
+    assert "nearly copy" not in what
+    # copy-reviewer vòng 1 commit 4 (chặn): engine so với đoạn ĐÃ GIỮ (`nearDuplicateFilter`),
+    # không phải mọi đoạn xếp trên — A ~ B, B ~ C, A ≁ C: B bị bỏ, C được giữ
+    assert "nearly duplicate a passage kept above them" in what
+    assert "ranked above" not in what
+
+
+def test_tied_near_duplicate_limit_names_the_kind_of_tie(tmp_path: Path) -> None:
+    # code-reviewer vòng 1 commit 4 (chặn): "Tied passages" chung chung sai với hoà ở một lượt
+    # chọn MMR (theo thứ tự bước trước, phụ thuộc câu hỏi) → chỉ nói đoạn chung khoảng hạng
+    [text] = call(tmp_path, [{"const": "TIED_NEAR_DUPLICATE_LIMIT"}])
+    assert text.startswith("Passages that share a rank range")
+    assert not text.startswith("Tied passages")
+    # code-reviewer vòng 2 (chặn, lỗi "giữ đoạn xếp trên" lần 2): lọc chỉ so với đoạn ĐÃ GIỮ, nên
+    # đoạn xếp trước vẫn có thể bị bỏ (A ~ B, B ~ C, A ≁ C) — câu chỉ được nói chiều "có thể bị bỏ"
+    assert "only with the passages kept above it" in text
+    assert "only the one listed second can be dropped because of the other" in text
+    assert "keeps the one listed first" not in text
+
+
+def test_post_steps_follow_the_pipeline_order(tmp_path: Path) -> None:
+    # 5 tiêu đề h3 của khối 08 (Thy chọn 2026-12-10, commit 4) theo đúng thứ tự engine
+    # (UI-0041-step-order): rerank → lọc Haiku → lọc gần trùng → MMR → cắt top-K
+    [steps] = call(tmp_path, [{"const": "POST_STEPS"}])
+    assert [step["key"] for step in steps] == [
+        "rerank",
+        "haiku-filter",
+        "near-duplicate",
+        "mmr",
+        "top-k",
+    ]
+    # tiêu đề ngắn (vai h3), câu "làm gì" nằm riêng ở dòng ghi chú
+    assert all("(" not in step["title"] or step["key"] == "mmr" for step in steps)
+    assert all(step["what"].endswith(".") for step in steps)
+    assert "below 2" in steps[1]["what"]

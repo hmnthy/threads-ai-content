@@ -118,6 +118,8 @@ import {
   bm25ParamsLine,
   characterCount,
   sliderNumber,
+  LAMBDA_SLIDER,
+  NEAR_DUPLICATE_SLIDER,
   usesBm25,
   chunkingAnswer,
   chunkStats,
@@ -1555,7 +1557,7 @@ function PipelineMapBlock() {
       note: "Prepares the content units so they can be searched, before any question is asked. Here most of it was done in advance; the BM25 word counts are rebuilt in your browser when you change the chunking.",
     },
     // NIT PR 3a commit 3: ghi chú chưa có bước biến đổi câu hỏi (bước 7)
-    { key: "generation", title: "Stage 2 — Generation", note: "Runs for each question: rewrite it if an option is chosen, find, rerank, then (in a full RAG system) write an answer." },
+    { key: "generation", title: "Stage 2 — Generation", note: "Runs for each question: rewrite it if an option is chosen, find, then rerank, filter or reorder if those steps are on, then (in a full RAG system) write an answer." },
   ] as const;
   return (
     <Section
@@ -2823,10 +2825,21 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           plain:
             "The cosine similarity between the question’s vector and a passage’s vector. Dense retrieval ranks passages by it, so a passage close in meaning can rank high even with no word in common with the question.",
         },
+        // RAG PR 4a commit 4 (NIT vòng 2 commit 1): câu cũ "by rank, not by score" sai từ khi có weighted / DBSF
         {
           id: "hybrid",
-          term: "Hybrid (RRF)",
-          plain: `Combines the BM25 list and the dense list by rank, not by score: each list gives a passage 1 ÷ (${RRF_K} + its rank), and the two values are added.`,
+          term: "Hybrid",
+          plain: `Combines the BM25 list and the dense list into one. By default it combines them by rank, with reciprocal rank fusion (RRF): each list gives a passage 1 ÷ (${RRF_K} + its rank), and the two values are added. Weighted fusion and DBSF combine them by score instead.`,
+        },
+        {
+          id: "score-fusion",
+          term: "Weighted fusion, DBSF",
+          plain: `Two ways to combine the BM25 and dense lists by score, chosen in block ${ragNumber("passages")} when retrieval is Hybrid. Weighted fusion rescales each list’s scores to 0–1 and adds them, with weight α on the dense score and 1 − α on BM25. Distribution-based score fusion (DBSF) rescales each list by its own mean and spread, as the Qdrant vector database does, and adds the two. Formulas: block ${ragNumber("passages")}, Method.`,
+        },
+        {
+          id: "metadata-filter",
+          term: "Metadata filter",
+          plain: `Keeps only the passages whose topic, month or part of the thread matches what you select in block ${ragNumber("passages")}, before retrieval ranks them. It removes passages from the list; it does not change any passage’s BM25 score or cosine similarity.`,
         },
         // RAG PR 3a: khối 06 Pre-retrieval
         {
@@ -2860,8 +2873,9 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
       ],
     },
     {
-      title: "3 · Reranking",
-      lead: "Rescoring the top of the list with a slower model that reads the question and the passage together.",
+      // RAG PR 4a commit 4: nhóm cũ "Reranking" → mọi bước của khối 08, theo thứ tự pipeline
+      title: "3 · After retrieval",
+      lead: `The steps block ${ragNumber("post")} can run on the retrieved list, in pipeline order: rescoring its top, dropping passages, reordering it.`,
       entries: [
         {
           id: "top-n",
@@ -2880,6 +2894,22 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           id: "haiku-score",
           term: "Claude Haiku score",
           plain: `A score from 0 to 3 that Claude Haiku 5.5 gave each question–passage pair: 0 not about the question’s topic, 1 same topic but no help, 2 partly answers, 3 answers directly. ${keep} or more is labelled “keep” (a design choice). The label itself removes no passage; the Haiku relevance filter in block ${ragNumber("post")} is the step that drops passages below ${keep}.`,
+        },
+        // RAG PR 4a commit 4: 3 bước mới của khối 08 (commit 3). Chữ theo Method khối 08 (`postMethodSteps`)
+        {
+          id: "haiku-filter",
+          term: "Haiku relevance filter",
+          plain: `Drops every passage whose Claude Haiku score is below ${keep}, across the whole list. It is a separate step from Haiku reranking and works with any reranking choice; the passages left keep their order.`,
+        },
+        {
+          id: "near-duplicate",
+          term: "Near-duplicate filter",
+          plain: `Goes down the list and drops a passage whose cosine similarity with a passage already kept above it reaches the threshold (${sliderNumber(NEAR_DUPLICATE_SLIDER.start)} by default, a design choice). Of two near-duplicates, only the one listed lower can be dropped because of the other.`,
+        },
+        {
+          id: "mmr",
+          term: "MMR (maximal marginal relevance)",
+          plain: `Reorders the list one pick at a time (with reranking on, only the reranked passages): each pick is the passage that best balances relevance against similarity to the passages already picked, with λ setting the balance (${sliderNumber(LAMBDA_SLIDER.start)} by default, a design choice; 1 means relevance only). It moves passages but drops none.`,
         },
       ],
     },
@@ -2902,6 +2932,12 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           id: "top-k",
           term: "Top-K",
           plain: `How many passages a list shows: the first K, set in block ${ragNumber("post")} (${K_DEFAULT} by default, a design choice). Passages tied with the Kth are shown too, marked “tied across the cut”.`,
+        },
+        // RAG PR 4a commit 4 (NIT vòng 1 commit 2: thiếu mục cho "rerank: 15 ▲ 14")
+        {
+          id: "rank-going-in",
+          term: "Rank going in, arrow (▲ / ▼)",
+          plain: `A mark such as “rerank: 15 ▲ 14” on a passage in block ${ragNumber("post")}: the passage was 15th in the list reranking received and moved up 14 places. Only reranking and MMR reorder the list, so only they leave a mark; ▼ means down. Filters only drop passages and leave no mark.`,
         },
         // RAG PR 3b commit 3
         { id: "matched-word", term: MATCH_NAME, plain: MATCH_TERM },
