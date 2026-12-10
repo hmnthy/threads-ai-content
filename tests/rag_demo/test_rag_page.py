@@ -27,6 +27,9 @@ const out = cases.map((c) => {
   if (c.fn === "cosineSpread") return page.cosineSpread(demoFile.parseDemoFile(c.demo), c.way);
   if (c.fn === "cosinePairs") return page.cosinePairs(demoFile.parseDemoFile(c.demo), c.way);
   if (c.fn === "pendingOf") return page.pendingOf(demoFile.parseDemoFile(c.demo));
+  if (c.fn === "haikuLowPairs") return page.haikuLowPairs(demoFile.parseDemoFile(c.demo));
+  if (c.fn === "stepMarks") return [...page.stepMarks(c.args[0])];
+  if (c.fn === "mmrPicked") return [...page.mmrPicked(c.args[0])];
   if (["topicOptions", "monthOptions", "monthsSentence"].includes(c.fn)) {
     return page[c.fn](demoFile.parseDemoFile(c.demo));
   }
@@ -231,6 +234,20 @@ def test_shown_note_counts_singular_plural_zero_and_ties(tmp_path: Path) -> None
         "Only 7 passages were ranked, fewer than the 10 the page shows (a design choice).",
         "The first 10 of the ranked list (a design choice).",
         "The first 10 (a design choice), plus 2 tied with the 10th.",
+    ]
+
+
+def test_shown_note_says_filters_left_the_list_short(tmp_path: Path) -> None:
+    # Khối 08 khi bộ lọc đã bỏ đoạn: 65 đoạn được xếp hạng, lọc Haiku bỏ 62 → không viết
+    # "Only 3 passages were ranked" (đo trên trang 2026-12-10, Q1 recursive 500)
+    got = call(tmp_path, [{"fn": "shownNote", "args": [n, 10, True]} for n in [0, 1, 3, 10]])
+    assert got == [
+        "No passage is left after the filters, so none is shown.",
+        "Only 1 passage is left after the filters, fewer than the 10 the page shows "
+        "(a design choice).",
+        "Only 3 passages are left after the filters, fewer than the 10 the page shows "
+        "(a design choice).",
+        "The first 10 of the ranked list (a design choice).",
     ]
 
 
@@ -1460,10 +1477,10 @@ def test_post_answer_names_every_rerank_outcome(tmp_path: Path) -> None:
     assert got == [
         "A typed question is not reranked, so the final list is block 07’s list, "
         "cut to the top 10.",
-        "No reranking is chosen, so the final list is block 07’s list, cut to the top 10. "
+        "No post-retrieval step is on, so the final list is block 07’s list, cut to the top 10. "
         "The correct answer is at rank 3, inside the top 10.",
-        "No passage is left to rerank. The correct answer is not found: BM25 gives it a score "
-        "of 0, because it shares no word with the question.",
+        "No passage is left after retrieval. The correct answer is not found: BM25 gives it a "
+        "score of 0, because it shares no word with the question.",
         "No content unit answers Q10, so there is no correct passage to rank. Cross-encoder "
         "reranking reorders the top 20 passages; the top passage is still only the closest match.",
         "The correct answer was removed by the metadata filter. Reranking only reorders the "
@@ -1529,10 +1546,11 @@ def test_moved_marks_and_slider_note(tmp_path: Path) -> None:
             {"fn": "movedText", "args": [1]},
             {"fn": "movedText", "args": [-1]},
             {"fn": "movedText", "args": [-3]},
-            {"fn": "beforeText", "args": [3, 4]},
-            {"fn": "beforeText", "args": [7, 7]},
-            {"fn": "postSliderNote", "args": [True]},
-            {"fn": "postSliderNote", "args": [False]},
+            {"fn": "stepMarkText", "args": [{"step": "rerank", "from": 3, "to": 4}]},
+            {"fn": "stepMarkText", "args": [{"step": "MMR", "from": 7, "to": 7}]},
+            {"fn": "topNNote", "args": [True]},
+            {"fn": "topNNote", "args": [False]},
+            {"fn": "topKNote", "args": []},
             {"const": "TOP_N_SLIDER"},
             {"const": "TOP_K_SLIDER"},
         ],
@@ -1541,19 +1559,22 @@ def test_moved_marks_and_slider_note(tmp_path: Path) -> None:
     assert got[1] == {"shown": "▲ 1", "spoken": "moved up 1 place"}
     assert got[2] == {"shown": "▼ 1", "spoken": "moved down 1 place"}
     assert got[3] == {"shown": "▼ 3", "spoken": "moved down 3 places"}
-    assert got[4:6] == ["before: 3–4", "before: 7"]
-    assert got[6] == (
-        "N = 20 and K = 10 by default (design choices). Passages tied with the Nth are reranked "
-        "too, and passages tied with the Kth are shown too. K also sets how many passages "
-        "block 07 shows."
+    assert got[4:6] == ["rerank: 3–4", "MMR: 7"]
+    assert (
+        got[6]
+        == "N = 20 by default (a design choice). Passages tied with the Nth are reranked too."
     )
     assert got[7] == (
+        "N applies only with reranking. N = 20 by default (a design choice). Passages tied "
+        "with the Nth are reranked too."
+    )
+    assert got[8] == (
         "K = 10 by default (a design choice). Passages tied with the Kth are shown too. "
         "K also sets how many passages block 07 shows."
     )
     # ADR-0041 Luật chung 5: N 5–50 bước 5, K 1–20 bước 1
-    assert got[8] == {"min": 5, "max": 50, "step": 5, "start": 20}
-    assert got[9] == {"min": 1, "max": 20, "step": 1, "start": 10}
+    assert got[9] == {"min": 5, "max": 50, "step": 5, "start": 20}
+    assert got[10] == {"min": 1, "max": 20, "step": 1, "start": 10}
 
 
 def test_retrieval_only_turns_off_every_later_step(tmp_path: Path) -> None:
@@ -1586,3 +1607,345 @@ def test_post_retrieval_block_sits_after_retrieval(tmp_path: Path) -> None:
     step9 = next(step for step in got[1] if step["number"] == 9)
     assert step9["block"] == "post"
     assert step9["status"] == "on-page"
+
+
+# ---- RAG PR 4a commit 3: lọc Haiku, lọc gần trùng, MMR trong khối 08 (Thy chọn 2026-12-10) ----
+
+
+def _row(
+    chunk: int, rank: int, start: int | None = None, end: int | None = None, **extra: Any
+) -> dict[str, Any]:
+    tied_from = rank if start is None else start
+    tied_to = rank if end is None else end
+    row = {
+        "chunk": chunk,
+        "score": 0.5,
+        "rank": rank,
+        "tiedFrom": tied_from,
+        "tiedTo": tied_to,
+        "notReranked": False,
+        "tiedAtPick": None,
+    }
+    row.update(extra)
+    return row
+
+
+def test_step_marks_follow_each_reordering_step(tmp_path: Path) -> None:
+    # Hàm thuần thay phần nối dây trong component (code-reviewer vòng 1 commit 2: đột biến
+    # nối dây vẫn xanh).
+    # Rerank: 10, 11, 12 (+ đuôi 13) → 12, 10, 11; lọc bỏ 11; MMR: 12, 10 → 10, 12
+    rerank = {
+        "input": [_row(10, 1), _row(11, 2), _row(12, 3), _row(13, 4)],
+        "output": [_row(12, 1), _row(10, 2), _row(11, 3), _row(13, 4, notReranked=True)],
+    }
+    mmr = {"input": [_row(12, 1), _row(10, 2)], "output": [_row(10, 1), _row(12, 2)]}
+    # MMR riêng, vào là nhóm hoà [1, 2] → ra hạng 1 / 2 chồng khoảng vào → không mũi tên (ADR-0041)
+    tied = {
+        "input": [_row(1, 1, 1, 2), _row(2, 2, 1, 2)],
+        "output": [_row(2, 1, tiedAtPick=1), _row(1, 2)],
+    }
+    got = call(
+        tmp_path,
+        [
+            {"fn": "stepMarks", "args": [{"rerank": rerank, "mmr": mmr}]},
+            {"fn": "stepMarks", "args": [{"rerank": None, "mmr": tied}]},
+            {"fn": "stepMarks", "args": [{"rerank": rerank, "mmr": None}]},
+        ],
+    )
+    assert got[0] == [
+        [
+            12,
+            [
+                {"step": "rerank", "from": 3, "to": 3, "arrow": 2},
+                {"step": "MMR", "from": 1, "to": 1, "arrow": -1},
+            ],
+        ],
+        [
+            10,
+            [
+                {"step": "rerank", "from": 1, "to": 1, "arrow": -1},
+                {"step": "MMR", "from": 2, "to": 2, "arrow": 1},
+            ],
+        ],
+        # 11 bị lọc trước MMR: chỉ dấu rerank; 13 "not reranked": không dấu nào
+        [11, [{"step": "rerank", "from": 2, "to": 2, "arrow": -1}]],
+    ]
+    assert got[1] == [
+        [2, [{"step": "MMR", "from": 1, "to": 2, "arrow": None}]],
+        [1, [{"step": "MMR", "from": 1, "to": 2, "arrow": None}]],
+    ]
+    assert got[2] == [
+        [12, [{"step": "rerank", "from": 3, "to": 3, "arrow": 2}]],
+        [10, [{"step": "rerank", "from": 1, "to": 1, "arrow": -1}]],
+        [11, [{"step": "rerank", "from": 2, "to": 2, "arrow": -1}]],
+    ]
+
+
+def test_filter_notes_count_and_tell_the_truth(tmp_path: Path) -> None:
+    base = (
+        "Threshold 0.95 by default (a design choice: “almost a copy”, not calibrated). "
+        "Cosine is measured on the passages’ original text."
+    )
+    got = call(
+        tmp_path,
+        [
+            {"fn": "droppedNote", "args": [0, 65]},
+            {"fn": "droppedNote", "args": [61, 65]},
+            {"fn": "droppedNote", "args": [1203, 1250]},
+            {"fn": "droppedNote", "args": [1, 1]},
+            {"fn": "droppedNote", "args": [0, 1]},
+            {"fn": "nearDuplicateNote", "args": [95, 0.7436]},
+            {"fn": "nearDuplicateNote", "args": [74, 0.7436]},
+            # 0,696 với ngưỡng 0,70: không bỏ gì, và in 3 chữ số (2 chữ số in "0.70",
+            # đọc như bằng ngưỡng)
+            {"fn": "nearDuplicateNote", "args": [70, 0.696]},
+            {"fn": "nearDuplicateNote", "args": [95, None]},
+            {"fn": "filtersDroppedNote", "args": [61, None]},
+            {"fn": "filtersDroppedNote", "args": [None, 3]},
+            {"fn": "filtersDroppedNote", "args": [1203, 0]},
+            {"fn": "haikuFilterNote", "args": [4050, 4280]},
+            {"fn": "haikuFilterNote", "args": [10, 40]},
+            # biên: engine bỏ khi cos ≥ t (filters.ts) → bằng ngưỡng là "can drop";
+            # đúng nửa số cặp ≠ "most"
+            {"fn": "nearDuplicateNote", "args": [74, 0.74]},
+            {"fn": "haikuFilterNote", "args": [20, 40]},
+        ],
+    )
+    assert got[14].endswith("so a threshold of 0.74 can drop passages.")
+    assert got[15].endswith("20 of the 40 question–passage pairs in this demo below 2.")
+    assert got[:5] == [
+        "Drops none of the 65 passages it receives.",
+        "Drops 61 of the 65 passages it receives.",
+        "Drops 1,203 of the 1,250 passages it receives.",
+        "Drops the only passage it receives.",
+        "Keeps the only passage it receives.",
+    ]
+    assert got[5] == (
+        base + " The highest cosine between two passages in this chunking is 0.744, so a threshold "
+        "of 0.95 drops nothing."
+    )
+    assert got[6] == (
+        base + " The highest cosine between two passages in this chunking is 0.744, so a threshold "
+        "of 0.74 can drop passages."
+    )
+    assert got[7] == (
+        base + " The highest cosine between two passages in this chunking is 0.696, so a threshold "
+        "of 0.7 drops nothing."
+    )
+    assert got[8] == base
+    assert got[9:12] == [
+        "61 by the Haiku relevance filter.",
+        "3 by the near-duplicate filter.",
+        "1,203 by the Haiku relevance filter, 0 by the near-duplicate filter.",
+    ]
+    lead = (
+        "Uses the same precomputed Claude Haiku scores as Haiku reranking, for the original "
+        "question, with or without reranking. Claude Haiku scored "
+    )
+    assert got[12] == (
+        lead + "4,050 of the 4,280 question–passage pairs in this demo below 2, so the filter "
+        "usually drops most passages."
+    )
+    # dưới nửa số cặp: không nói "drops most"
+    assert got[13] == lead + "10 of the 40 question–passage pairs in this demo below 2."
+
+
+def test_haiku_low_pairs_counts_every_question_passage_pair(tmp_path: Path) -> None:
+    # _scored_demo: Haiku chấm 3, 2, 3, 1 và 2, 0, 3, 2 → 2 cặp dưới 2 trên 8 cặp (cả cặp đáp án)
+    [got] = call(tmp_path, [{"fn": "haikuLowPairs", "demo": _scored_demo()}])
+    assert got == {"low": 2, "pairs": 8}
+
+
+def test_post_step_names_and_lists(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "listText", "args": [[]]},
+            {"fn": "listText", "args": [["a"]]},
+            {"fn": "listText", "args": [["a", "b"]]},
+            {"fn": "listText", "args": [["a", "b", "c"]]},
+            {
+                "fn": "postStepNames",
+                "args": [
+                    {"rerank": "haiku", "haikuFilter": True, "nearDuplicate": True, "mmr": True}
+                ],
+            },
+            {"fn": "postStepNames", "args": [{"rerank": "cross_encoder"}]},
+            {"fn": "postStepNames", "args": [{"rerank": "none"}]},
+        ],
+    )
+    assert got[:4] == ["", "a", "a and b", "a, b, and c"]
+    assert got[4] == [
+        "Claude Haiku reranking",
+        "the Haiku relevance filter",
+        "the near-duplicate filter",
+        "MMR",
+    ]
+    assert got[5] == ["cross-encoder reranking"]
+    assert got[6] == []
+
+
+def test_post_answer_names_filters_and_mmr(tmp_path: Path) -> None:
+    # Có bước khác ngoài rerank → câu gán thay đổi cho CẢ các bước đang chạy (lọc đánh số lại cũng
+    # đổi hạng); chỉ rerank → câu như commit 2 (ca cuối, hồi quy)
+    one = _question("single")
+    both = _question("both")
+    q10 = _question("none", number=10)
+    not_found = {"kind": "not-found"}
+
+    def post(**overrides: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {
+            "question": one,
+            "typed": False,
+            "rerank": "none",
+            "before": _rank(7),
+            "after": _rank(2),
+            "block": 0,
+            "received": 63,
+            "k": 10,
+            "searched": "question",
+            "listEmpty": False,
+        }
+        args.update(overrides)
+        return {"fn": "postAnswer", "args": [args]}
+
+    got = call(
+        tmp_path,
+        [
+            post(haikuFilter=True),
+            post(rerank="cross_encoder", mmr=True, before=_rank(3), after=_rank(3), block=20),
+            post(
+                rerank="cross_encoder",
+                nearDuplicate=True,
+                mmr=True,
+                before=_rank(3, 4),
+                after=_rank(4),
+                block=20,
+            ),
+            post(question=both, mmr=True, before=_rank(2), after=_rank(14)),
+            post(
+                nearDuplicate=True,
+                before=_rank(5),
+                after={"kind": "filtered", "step": "near-duplicate"},
+            ),
+            post(question=q10, haikuFilter=True, before=None, after=None, listEmpty=True),
+            post(question=q10, mmr=True, before=None, after=None),
+            post(haikuFilter=True, before=not_found, after=not_found),
+            post(typed=True, mmr=True, before=None, after=None),
+            post(haikuFilter=True, received=0, before=not_found, after=not_found),
+            # rerank + lọc, đáp án dưới khối N: KHÔNG dùng câu "below the N passages"
+            # (lọc đánh số lại)
+            post(
+                rerank="cross_encoder", haikuFilter=True, before=_rank(30), after=_rank(3), block=20
+            ),
+            post(rerank="cross_encoder", block=20),
+        ],
+    )
+    assert got == [
+        "After the Haiku relevance filter, the correct answer moves up from rank 7 to rank 2, "
+        "inside the top 10.",
+        "After cross-encoder reranking and MMR, the correct answer is still at rank 3, inside the "
+        "top 10.",
+        "After cross-encoder reranking, the near-duplicate filter, and MMR, the correct answer "
+        "goes from rank 3–4 to rank 4, inside the top 10; the two ranks overlap, so these steps "
+        "may not have moved it.",
+        "After MMR, the correct answer rank moves down from rank 2 to rank 14 (outside top 10). "
+        + BOTH_NOTE,
+        "The correct answer was removed by the near-duplicate filter. After retrieval it was at "
+        "rank 5.",
+        "No content unit answers Q10, and no passage is left in the list: for this question, an "
+        "empty list is the right result.",
+        "No content unit answers Q10, so there is no correct passage to rank. After MMR, the top "
+        "passage is still only the closest match.",
+        "The correct answer is not found: BM25 gives it a score of 0, because it shares no word "
+        "with the question. The steps in this block only reorder or drop the passages they "
+        "receive, so they cannot bring the answer back.",
+        "A typed question is not reranked; the final list is block 07’s list after MMR, cut to "
+        "the top 10.",
+        "No passage is left after retrieval. The correct answer is not found: BM25 gives it a "
+        "score of 0, because it shares no word with the question.",
+        "After cross-encoder reranking and the Haiku relevance filter, the correct answer moves "
+        "up from rank 30 to rank 3, inside the top 10.",
+        "Cross-encoder reranking moves the correct answer up from rank 7 to rank 2, inside the "
+        "top 10.",
+    ]
+
+
+def test_mmr_rows_and_haiku_filter_texts(tmp_path: Path) -> None:
+    got = call(
+        tmp_path,
+        [
+            {"fn": "scoreName", "args": ["hybrid", "haiku", False, None, "rrf", True]},
+            {"fn": "scoreName", "args": ["hybrid", "haiku", False, None, "rrf", False]},
+            # dòng MMR sau rerank Haiku: giá trị MMR 6 chữ số, không làm tròn thành điểm nguyên
+            {"fn": "scoreText", "args": [0.4321, "haiku", False, True]},
+            {"fn": "scoreText", "args": [3, "haiku", False, False]},
+            {"fn": "emptyListSentence", "args": ["question", "haiku-filter"]},
+            {"fn": "typedOffReason", "args": ["haiku-filter", 10]},
+            {"fn": "lambdaNote", "args": []},
+            {"const": "NEAR_DUPLICATE_SLIDER"},
+            {"const": "LAMBDA_SLIDER"},
+        ],
+    )
+    assert got[:4] == ["MMR value at its pick", "Claude Haiku 5.5 score, 0–3", "0.432100", "3"]
+    assert got[4] == (
+        "No passages left after: Haiku relevance filter. Claude Haiku scored every passage in "
+        "the list below 2 for this question."
+    )
+    assert got[5] == (
+        "A typed question cannot use this filter: Claude Haiku scored passages in advance for "
+        "the 10 fixed questions only."
+    )
+    assert got[6] == (
+        "λ = 0.5 by default, the default of LangChain’s MMR search. At λ = 1, MMR keeps the "
+        "order it receives; at λ = 0, after the first pick it chooses only for variety."
+    )
+    # ADR-0041 Luật chung 5: ngưỡng 0,50–1,00 bước 0,01 mặc định 0,95; λ 0–1 bước 0,05 mặc định 0,5
+    assert got[7] == {"min": 50, "max": 100, "step": 1, "start": 95}
+    assert got[8] == {"min": 0, "max": 100, "step": 5, "start": 50}
+
+
+def test_pipeline_map_no_longer_promises_later_filters(tmp_path: Path) -> None:
+    [steps] = call(tmp_path, [{"const": "PIPELINE_STEPS"}])
+    step9 = next(step for step in steps if step["number"] == 9)
+    assert "later version" not in step9["what"]
+    assert "MMR" in step9["what"]
+    # review vòng 1 commit 3: lọc bỏ cả điểm 1 ("same topic but no help") → không gọi là off-topic
+    assert "scored below 2 (not even a partial answer)" in step9["what"]
+    assert "off-topic" not in step9["what"]
+
+
+def test_mmr_picked_skips_a_list_mmr_passed_through(tmp_path: Path) -> None:
+    # mmr.ts trả nguyên danh sách 1 đoạn (tiedAtPick null, điểm của bước trước, VD logit −8.23)
+    # → không gắn nhãn "MMR value at its pick"; lượt chọn thật đặt tiedAtPick (cả 0)
+    single = {"input": [_row(7, 1)], "output": [_row(7, 1, score=-8.225464)]}
+    picks = {
+        "input": [_row(1, 1), _row(2, 2)],
+        "output": [_row(2, 1, tiedAtPick=0), _row(1, 2, tiedAtPick=1)],
+    }
+    got = call(
+        tmp_path,
+        [
+            {"fn": "mmrPicked", "args": [single]},
+            {"fn": "mmrPicked", "args": [picks]},
+            {"fn": "mmrPicked", "args": [None]},
+        ],
+    )
+    assert got == [[], [2, 1], []]
+
+
+def test_not_reranked_rule_says_filters_count_the_rank_again(tmp_path: Path) -> None:
+    # review vòng 1 commit 3: post, Q2, cross-encoder + lọc Haiku → dòng đuôi "rank 7", hạng lúc
+    # tìm là 33 → không nói "keeps its rank"
+    got = call(
+        tmp_path,
+        [
+            {"fn": "notRerankedRule", "args": [20, False]},
+            {"fn": "notRerankedRule", "args": [20, True]},
+        ],
+    )
+    assert got == [
+        "outside the top 20; it keeps its rank and score from retrieval, and has no arrow.",
+        "outside the top 20; it keeps its score and order from retrieval and has no arrow, but "
+        "its rank is counted again after the filters drop passages.",
+    ]

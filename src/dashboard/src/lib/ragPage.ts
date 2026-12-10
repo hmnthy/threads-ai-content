@@ -1,14 +1,15 @@
 // Chữ và hàm phụ của trang /rag-pipeline bản đầu (Thy chốt 2026-11-12: 3 khối + khối Loading và bản đồ pipeline thêm sau, chỉ component có sẵn — phạm vi ở
 // `docs/design/ui-contract-audit.md`, mục "`/rag-pipeline` — trang bản đầu thu hẹp"). Chữ hiển thị là bản nháp,
 // copy-reviewer đọc rồi Thy duyệt. File thường (không "use client") để server component import được.
-import { PENDING_CONTEXT, PENDING_TRANSFORMED } from "./ragDemo/demoFile.ts";
+import { PENDING_CONTEXT, PENDING_TRANSFORMED, RERANK_KEEP_MIN_SCORE } from "./ragDemo/demoFile.ts";
 import type { DemoFile, Question, Way } from "./ragDemo/demoFile.ts";
 import type { Outcome } from "./ragDemo/answer.ts";
 import { BM25_SLIDERS } from "./ragDemo/bm25.ts";
-import { cosineOf } from "./ragDemo/filters.ts";
+import { cosineOf, NEAR_DUPLICATE_DEFAULT } from "./ragDemo/filters.ts";
 import type { MetadataSelection, ThreadPart } from "./ragDemo/filters.ts";
-import { TOP_K_DEFAULT, TOP_K_RANGE } from "./ragDemo/pipeline.ts";
-import type { PipelineConfig, StepCode } from "./ragDemo/pipeline.ts";
+import { LAMBDA_DEFAULT } from "./ragDemo/mmr.ts";
+import { arrows, TOP_K_DEFAULT, TOP_K_RANGE } from "./ragDemo/pipeline.ts";
+import type { PipelineConfig, PipelineResult, ReorderStep, StepCode } from "./ragDemo/pipeline.ts";
 import { TOP_N_DEFAULT, TOP_N_RANGE } from "./ragDemo/rerank.ts";
 import type { Rerank } from "./ragDemo/rerank.ts";
 import { DEFAULT_RETRIEVAL } from "./ragDemo/retrieve.ts";
@@ -130,9 +131,10 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     stage: "generation",
     optional: true,
     status: "on-page",
-    // RAG PR 4a commit 2: khối riêng 08 — thanh kéo N / K, hạng trước rerank + mũi tên đổi hạng
+    // RAG PR 4a commit 2: khối riêng 08 — thanh kéo N / K, hạng trước rerank + mũi tên đổi hạng. Commit 3: lọc Haiku,
+    // lọc gần trùng, MMR (Thy chọn 2026-12-10: cùng khối 08)
     block: "post",
-    what: "Reranks the top N passages with a cross-encoder or Claude Haiku, shows how far each one moved, and cuts the final list to the top K. Filters and diversity (MMR) come in a later version.",
+    what: "Can rerank the top N passages with a cross-encoder or Claude Haiku, drop passages Claude Haiku scored below 2 (not even a partial answer) or that nearly copy one above them, and reorder the list so the top passages differ more (MMR); each reranked or reordered passage shows how far it moved, and the final list is cut to the top K.",
   },
   {
     number: 10,
@@ -413,6 +415,11 @@ export function emptyListSentence(
 ): string {
   if (emptyAfter === "metadata") {
     return "No passages left after: metadata filter. No passage matches every field you set; add values or clear a field.";
+  }
+  // RAG PR 4a commit 3: lọc Haiku bỏ mọi đoạn (VD Q10 ở mọi cách chia — đúng mục đích câu không có đáp án). Lọc gần
+  // trùng không làm rỗng được (đoạn đầu luôn được giữ)
+  if (emptyAfter === "haiku-filter") {
+    return `No passages left after: Haiku relevance filter. Claude Haiku scored every passage in the list below ${RERANK_KEEP_MIN_SCORE} for this question.`;
   }
   const which = filtered ? "No passage the metadata filter keeps" : "No passage";
   return `${which} shares a word with ${searchedText(searched)}, so BM25 returns nothing.`;
@@ -803,7 +810,9 @@ export function scoreName(
   notReranked: boolean,
   mergedQueries: number | null = null,
   fusion: Fusion = "rrf", // RAG PR 4a: điểm Hybrid là điểm của cách trộn đang chọn, không luôn là RRF
+  mmrPicked: boolean = false, // RAG PR 4a commit 3: dòng MMR mang giá trị MMR lúc được chọn (ADR-0041 hàng MMR)
 ): string {
+  if (mmrPicked) return "MMR value at its pick";
   if (rerank === "cross_encoder" && !notReranked) return "cross-encoder logit";
   if (rerank === "haiku" && !notReranked) return "Claude Haiku 5.5 score, 0–3";
   const merged = (name: string) =>
@@ -822,8 +831,9 @@ export function rankText(from: number, to: number): string {
 
 // Điểm hiện cạnh một dòng: điểm Haiku là số nguyên 0–3 (ADR-0041 Luật chung 3) → "3", không "3.000000"; điểm
 // khác làm tròn 6 chữ số như lúc so hoà (`provenance.score_decimals`)
-export function scoreText(score: number, rerank: Rerank, notReranked: boolean): string {
-  return rerank === "haiku" && !notReranked ? String(Math.round(score)) : score.toFixed(6);
+// Dòng MMR: giá trị MMR đã làm tròn 6 chữ số, kể cả khi bước trước là rerank Haiku (không còn là điểm nguyên)
+export function scoreText(score: number, rerank: Rerank, notReranked: boolean, mmrPicked: boolean = false): string {
+  return rerank === "haiku" && !notReranked && !mmrPicked ? String(Math.round(score)) : score.toFixed(6);
 }
 
 // ---- Khối 08 Post-retrieval (RAG PR 4a commit 2; ADR-0041 hàng "Rerank" + "Cắt top-K", mục "Mũi tên đổi hạng") ----
@@ -842,12 +852,14 @@ export const TOP_K_SLIDER = { min: TOP_K_RANGE[0], max: TOP_K_RANGE[1], step: 1,
 export const TOP_N_LABEL = "N: how many passages at the top of the list are reranked";
 export const TOP_K_LABEL = "K: how many passages the final list shows";
 
-// Câu dưới 2 thanh kéo; thanh N chỉ hiện khi có rerank (không rerank thì N không làm gì)
-export function postSliderNote(reranking: boolean): string {
-  const defaults = reranking
-    ? `N = ${TOP_N_SLIDER.start} and K = ${TOP_K_SLIDER.start} by default (design choices). Passages tied with the Nth are reranked too, and passages tied with the Kth are shown too.`
-    : `K = ${TOP_K_SLIDER.start} by default (a design choice). Passages tied with the Kth are shown too.`;
-  return `${defaults} K also sets how many passages block ${ragNumber("passages")} shows.`;
+// Câu dưới thanh N và thanh K (Thy chọn 2026-12-10: mỗi thanh nằm ở bước của nó; N luôn hiện, tắt kèm lý do khi không
+// rerank — cùng mẫu nút tắt kèm lý do của hợp đồng UI-0037-free-query-bm25-only)
+export function topNNote(reranking: boolean): string {
+  const base = `N = ${TOP_N_SLIDER.start} by default (a design choice). Passages tied with the Nth are reranked too.`;
+  return reranking ? base : `N applies only with reranking. ${base}`;
+}
+export function topKNote(): string {
+  return `K = ${TOP_K_SLIDER.start} by default (a design choice). Passages tied with the Kth are shown too. K also sets how many passages block ${ragNumber("passages")} shows.`;
 }
 
 const RERANK_NAME: Record<Exclude<Rerank, "none">, string> = {
@@ -878,9 +890,51 @@ export function ordinal(n: number): string {
   return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th"}`;
 }
 
-// Hạng trước rerank + mũi tên của một dòng (mục "Mũi tên đổi hạng"): độ lớn = vị trí vào − vị trí ra; null = không vẽ
-export function beforeText(from: number, to: number): string {
-  return `before: ${rankText(from, to)}`;
+// Đổi hạng theo TỪNG bước xếp lại (ADR-0041 mục "Mũi tên đổi hạng": chỉ rerank và MMR; Thy chọn 2026-12-10: mỗi bước
+// một dòng nhỏ "rerank: 15 ▲ 14" / "MMR: 3 ▲ 2"). Số sau tên bước = khoảng hạng của đoạn ở danh sách bước đó NHẬN VÀO;
+// mũi tên = vị trí vào − vị trí ra (`arrows`), null = không vẽ. Bước lọc chỉ bỏ đoạn → không mũi tên
+export type ReorderName = "rerank" | "MMR";
+export type StepMark = { step: ReorderName; from: number; to: number; arrow: number | null };
+
+// Dấu của mọi dòng trong danh sách cuối, theo mã chunk: rerank trước, MMR sau (thứ tự pipeline). Đuôi "not reranked"
+// không có dấu rerank; đoạn ngoài khối MMR (đuôi khi có rerank) không có dấu MMR. Hàm thuần (code-reviewer vòng 1 commit
+// 2: nối dây trong component không test được)
+export function stepMarks(result: Pick<PipelineResult, "rerank" | "mmr">): Map<number, StepMark[]> {
+  const marks = new Map<number, StepMark[]>();
+  const add = (name: ReorderName, step: ReorderStep) => {
+    const input = new Map(step.input.map((row) => [row.chunk, row]));
+    const moved = arrows(step);
+    step.output.forEach((row, i) => {
+      if (row.notReranked) return;
+      const was = input.get(row.chunk);
+      if (was === undefined) throw new Error(`chunk ${row.chunk} is not in the ${name} input`);
+      const list = marks.get(row.chunk) ?? [];
+      list.push({ step: name, from: was.tiedFrom, to: was.tiedTo, arrow: moved[i] });
+      marks.set(row.chunk, list);
+    });
+  };
+  if (result.rerank !== null) add("rerank", result.rerank);
+  if (result.mmr !== null) add("MMR", result.mmr);
+  return marks;
+}
+
+// Đoạn MMR thật sự chọn (dòng mang giá trị MMR). Engine trả nguyên danh sách 0 / 1 đoạn (`mmr.ts`, ADR-0041 hàng MMR)
+// → dòng đó giữ điểm bước trước, `tiedAtPick` null; chỉ lượt chọn thật đặt `tiedAtPick` (số, kể cả 0). Không dựa vào
+// "có mặt trong output" (review vòng 1 commit 3: 1 đoạn hiện logit −8.23 với nhãn "MMR value at its pick")
+export function mmrPicked(step: ReorderStep | null): Set<number> {
+  return new Set((step?.output ?? []).filter((row) => row.tiedAtPick !== null).map((row) => row.chunk));
+}
+
+// Chú giải "Not reranked": bộ lọc đứng sau rerank đánh số lại cả đuôi → hạng không còn là hạng lúc tìm (review vòng 1
+// commit 3: post, Q2, cross-encoder + lọc Haiku → "rank 7" thay hạng 33)
+export function notRerankedRule(n: number, filtered: boolean): string {
+  return filtered
+    ? `outside the top ${n}; it keeps its score and order from retrieval and has no arrow, but its rank is counted again after the filters drop passages.`
+    : `outside the top ${n}; it keeps its rank and score from retrieval, and has no arrow.`;
+}
+
+export function stepMarkText(mark: Pick<StepMark, "step" | "from" | "to">): string {
+  return `${mark.step}: ${rankText(mark.from, mark.to)}`;
 }
 export function movedText(delta: number): { shown: string; spoken: string } {
   const places = (n: number) => `${n} ${n === 1 ? "place" : "places"}`;
@@ -888,55 +942,177 @@ export function movedText(delta: number): { shown: string; spoken: string } {
     ? { shown: `▲ ${delta}`, spoken: `moved up ${places(delta)}` }
     : { shown: `▼ ${-delta}`, spoken: `moved down ${places(-delta)}` };
 }
-export const MOVED_NAME = "Moved by reranking";
-export const MOVED_RULE = `“before” is the passage’s rank in block ${ragNumber("passages")}; ▲ / ▼ is how many places it moved, counting tied passages one by one in a fixed order. No arrow: the rank ranges before and after overlap, so it may not have moved.`;
+export const MOVED_NAME = "Moved by reranking or MMR";
+export const MOVED_RULE =
+  "“rerank: 15” or “MMR: 3” is the passage’s rank in the list that step received; ▲ / ▼ is how many places that step moved it, counting tied passages one by one in a fixed order. No arrow: the rank ranges before and after overlap, so it may not have moved. Filters only drop passages: they have no arrow, but the passages below a dropped one move up.";
+
+// ---- Lọc Haiku, lọc gần trùng, MMR (RAG PR 4a commit 3; ADR-0041 bảng từng bước + Luật chung 5 / 6 / 8, hợp đồng
+// UI-0041-step-order). Thy chọn 2026-12-10: cả 3 bước nằm trong khối 08, theo thứ tự pipeline ----
+
+// Thanh kéo ngưỡng gần trùng (0,50–1,00 bước 0,01) và λ (0–1 bước 0,05), vị trí nguyên / 100 (Luật chung 5)
+export const NEAR_DUPLICATE_SLIDER = { min: 50, max: 100, step: 1, start: NEAR_DUPLICATE_DEFAULT } as const;
+export const LAMBDA_SLIDER = { min: 0, max: 100, step: 5, start: LAMBDA_DEFAULT } as const;
+export const HAIKU_FILTER_LABEL = `Haiku relevance filter (drops passages Claude Haiku scored below ${RERANK_KEEP_MIN_SCORE})`;
+export const NEAR_DUPLICATE_LABEL = "Near-duplicate filter (drops a passage too similar to one kept above it)";
+export const MMR_LABEL = "MMR (reorders the list so the top passages differ more)";
+export const THRESHOLD_LABEL = "Threshold: the cosine at which a passage counts as a near-duplicate";
+export const LAMBDA_LABEL = "λ: how much relevance counts against variety";
+
+// Câu tắt kèm lý do khi người xem chưa bật bước (thanh kéo vẫn hiện — Thy chọn 2026-12-10)
+export const THRESHOLD_OFF = "The threshold applies only when the near-duplicate filter is on.";
+export const LAMBDA_OFF = "λ applies only when MMR is on.";
+
+// Số đoạn một bước lọc bỏ, trên số đoạn bước đó nhận vào (ADR-0041: "hiện số đoạn bị bỏ")
+export function droppedNote(dropped: number, received: number): string {
+  if (received === 1) return dropped === 1 ? "Drops the only passage it receives." : "Keeps the only passage it receives.";
+  const of = `the ${received.toLocaleString("en-US")} passages it receives`;
+  if (dropped === 0) return `Drops none of ${of}.`;
+  return `Drops ${dropped.toLocaleString("en-US")} of ${of}.`;
+}
+
+// Câu lọc Haiku: chấm theo câu hỏi gốc (Luật chung 7), độc lập với lựa chọn rerank; `low` / `pairs` = số cặp câu hỏi ×
+// đoạn Haiku chấm dưới 2 / tổng, đếm trên file (`haikuLowPairs`) — không chép số của ADR (đo trên file cũ)
+export function haikuFilterNote(low: number, pairs: number): string {
+  // "usually drops most" chỉ khi hơn nửa số cặp dưới 2 (file khác có thể không)
+  const most = low * 2 > pairs ? ", so the filter usually drops most passages" : "";
+  return `Uses the same precomputed Claude Haiku scores as Haiku reranking, for the original question, with or without reranking. Claude Haiku scored ${low.toLocaleString("en-US")} of the ${pairs.toLocaleString("en-US")} question–passage pairs in this demo below ${RERANK_KEEP_MIN_SCORE}${most}.`;
+}
+export function haikuLowPairs(demo: DemoFile): { low: number; pairs: number } {
+  let low = 0;
+  let pairs = 0;
+  for (const question of demo.questions) {
+    for (const item of question.llm) {
+      pairs += 1;
+      if (item.score < RERANK_KEEP_MIN_SCORE) low += 1;
+    }
+  }
+  return { low, pairs };
+}
+
+// Câu lọc gần trùng: mặc định 0,95 là giả thuyết "gần như sao chép", chưa hiệu chuẩn (ADR-0041); nói thật cosine cao
+// nhất của cách chia đang chọn (`highest` = `cosineSpread(...).high.value`, null khi < 2 đoạn) và ngưỡng hiện tại có bỏ
+// được gì không. 3 chữ số: 2 chữ số làm 0,696 thành "0.70", đọc như bằng ngưỡng 0,70 mà không bỏ gì
+export function nearDuplicateNote(threshold: number, highest: number | null): string {
+  const base = `Threshold ${sliderNumber(NEAR_DUPLICATE_SLIDER.start)} by default (a design choice: “almost a copy”, not calibrated). Cosine is measured on the passages’ original text.`;
+  if (highest === null) return base;
+  const can = highest >= threshold / 100;
+  const effect = can
+    ? `a threshold of ${sliderNumber(threshold)} can drop passages`
+    : `a threshold of ${sliderNumber(threshold)} drops nothing`;
+  return `${base} The highest cosine between two passages in this chunking is ${highest.toFixed(3)}, so ${effect}.`;
+}
+
+export function lambdaNote(): string {
+  return `λ = ${sliderNumber(LAMBDA_SLIDER.start)} by default, the default of LangChain’s MMR search. At λ = 1, MMR keeps the order it receives; at λ = 0, after the first pick it chooses only for variety.`;
+}
+
+// Câu cạnh danh sách khi MMR chạy (hợp đồng UI-0041-stable-rerank-ties cột E: hạng sau MMR phụ thuộc bước trước, trang
+// nói điều này như với rerank Haiku)
+export const MMR_LIST_NOTE =
+  "Each MMR value depends on the passages picked before it, so a passage shows the value it had when it was picked. Equal values at a pick go to the passage that came first in the step before, so two setups that differ before MMR can order the same passages differently.";
+
+// Ghi chú Key number "Passages dropped by filters": tách theo từng bộ lọc đang bật (null = bộ lọc tắt)
+export function filtersDroppedNote(haiku: number | null, nearDuplicate: number | null): string {
+  const parts = [
+    haiku === null ? null : `${haiku.toLocaleString("en-US")} by the Haiku relevance filter`,
+    nearDuplicate === null ? null : `${nearDuplicate.toLocaleString("en-US")} by the near-duplicate filter`,
+  ].filter((part): part is string => part !== null);
+  return `${parts.join(", ")}.`;
+}
+
+// Tên các bước khối 08 đang chạy, theo thứ tự pipeline, để đứng giữa câu
+export type PostFlags = { rerank: Rerank; haikuFilter?: boolean; nearDuplicate?: boolean; mmr?: boolean };
+export function postStepNames(flags: PostFlags): string[] {
+  const names: string[] = [];
+  if (flags.rerank === "cross_encoder") names.push("cross-encoder reranking");
+  if (flags.rerank === "haiku") names.push("Claude Haiku reranking");
+  if (flags.haikuFilter) names.push("the Haiku relevance filter");
+  if (flags.nearDuplicate) names.push("the near-duplicate filter");
+  if (flags.mmr) names.push("MMR");
+  return names;
+}
+
+// "a", "a and b", "a, b, and c" (dấu phẩy Oxford như bản đồ bước 7)
+export function listText(items: readonly string[]): string {
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
 
 // Câu trả lời khối 08. `before` / `after` = hạng của đáp án ở danh sách khối 07 / danh sách cuối (null = câu không có
-// đáp án); `block` = số đoạn đã rerank (0 khi rerank không chạy)
-export function postAnswer(args: {
-  question: Question;
-  typed: boolean;
-  rerank: Rerank;
-  before: Outcome | null;
-  after: Outcome | null;
-  block: number;
-  k: number;
-  searched: Searched;
-  listEmpty: boolean;
-}): string {
+// đáp án); `block` = số đoạn đã rerank (0 khi rerank không chạy); `received` = số đoạn khối 07 xếp hạng (mặc định =
+// `block`, như commit 2). Commit 3: lọc / MMR cũng đổi hạng → khi có bước khác ngoài rerank, câu gán thay đổi cho CẢ
+// các bước đang chạy, không cho riêng rerank
+export function postAnswer(
+  args: PostFlags & {
+    question: Question;
+    typed: boolean;
+    before: Outcome | null;
+    after: Outcome | null;
+    block: number;
+    received?: number;
+    k: number;
+    searched: Searched;
+    listEmpty: boolean;
+  },
+): string {
   const { question, typed, rerank, before, after, block, k, searched, listEmpty } = args;
-  const list = `block ${ragNumber("passages")}’s list, cut to the top ${k}`;
-  if (typed) return `A typed question is not reranked, so the final list is ${list}.`;
+  const received = args.received ?? block;
+  const steps = postStepNames(args);
+  const by = listText(steps);
+  const retrieval = ragNumber("passages");
+  const list = `block ${retrieval}’s list, cut to the top ${k}`;
+  if (typed) {
+    return steps.length === 0
+      ? `A typed question is not reranked, so the final list is ${list}.`
+      : `A typed question is not reranked; the final list is block ${retrieval}’s list after ${by}, cut to the top ${k}.`;
+  }
   const final = answerSentence(question, after === null ? null : { main: after }, k, searched, listEmpty);
-  if (rerank === "none") return `No reranking is chosen, so the final list is ${list}. ${final}`;
-  if (block === 0) return `No passage is left to rerank. ${final}`;
-  const name = RERANK_NAME[rerank];
+  if (steps.length === 0) return `No post-retrieval step is on, so the final list is ${list}. ${final}`;
+  if (received === 0) return `No passage is left after retrieval. ${final}`;
+  const rerankName = rerank === "none" ? null : RERANK_NAME[rerank];
+  // Chỉ rerank chạy → câu gán thay đổi cho rerank (như commit 2); có lọc / MMR → gán cho cả các bước
+  const name = steps.length === 1 ? rerankName : null;
   if (before === null || after === null) {
-    return `No content unit answers Q${question.number}, so there is no correct passage to rank. ${name} reorders the top ${block} passages; the top passage is still only the closest match.`;
+    if (listEmpty) return final;
+    return name !== null
+      ? `No content unit answers Q${question.number}, so there is no correct passage to rank. ${name} reorders the top ${block} passages; the top passage is still only the closest match.`
+      : `No content unit answers Q${question.number}, so there is no correct passage to rank. After ${by}, the top passage is still only the closest match.`;
   }
-  if (before.kind !== "rank" || after.kind !== "rank") {
-    return `${final} Reranking only reorders the passages it receives, so it cannot bring the answer back.`;
+  if (before.kind !== "rank") {
+    return name !== null
+      ? `${final} Reranking only reorders the passages it receives, so it cannot bring the answer back.`
+      : `${final} The steps in this block only reorder or drop the passages they receive, so they cannot bring the answer back.`;
   }
-  const both = question.rule === "both";
   const was = rankText(before.from, before.to);
-  if (before.from > block) {
+  // Bộ lọc của khối này bỏ đáp án: câu "removed by …" + hạng lúc ra khỏi bước tìm
+  if (after.kind !== "rank") return `${final} After retrieval it was at rank ${was}.`;
+  const both = question.rule === "both";
+  const out = outcomeText(after, k, searched);
+  if (name !== null && before.from > block) {
     // Unit sau cùng nằm dưới khối → giữ hạng; unit kia (trong khối) vẫn đứng trên nó → vẫn là cùng một unit
     const lead = both ? "The later of the 2 answering content units" : "The correct answer";
-    return `${lead} is at ${outcomeText(after, k, searched)}: it is below the ${block} passages that are reranked, so reranking does not move it.`;
+    return `${lead} is at ${out}: it is below the ${block} passages that are reranked, so reranking does not move it.`;
   }
-  // Câu 2 unit (code + copy-reviewer vòng 1 commit 2): rerank có thể đổi unit nào đến sau cùng (Q3: unit 2 từ 3 lên 1,
+  // Câu 2 unit (code + copy-reviewer vòng 1 commit 2): các bước có thể đổi unit nào đến sau cùng (Q3: unit 2 từ 3 lên 1,
   // unit 1 từ 1 xuống 2 → chỉ số 3 → 2, không unit nào đi 3 → 2) → câu nói về CHỈ SỐ, không gán chuyển động cho 1 unit
   const object = both ? "the correct answer rank" : "the correct answer";
   const note = both ? " With 2 answering content units, this is the rank of whichever of the 2 appears later." : "";
+  const verb = both ? "changed" : "moved";
   if (before.from === after.from && before.to === after.to) {
-    return `${name} leaves ${object} at ${outcomeText(after, k, searched)}.${note}`;
+    return name !== null
+      ? `${name} leaves ${object} at ${out}.${note}`
+      : `After ${by}, ${object} is still at ${out}.${note}`;
   }
   if (before.from <= after.to && after.from <= before.to) {
     const lead = both ? "The correct answer rank" : "The correct answer";
-    return `${lead} goes from rank ${was} to ${outcomeText(after, k, searched)}; the two ranks overlap, so reranking may not have ${both ? "changed" : "moved"} it.${note}`;
+    return name !== null
+      ? `${lead} goes from rank ${was} to ${out}; the two ranks overlap, so reranking may not have ${verb} it.${note}`
+      : `After ${by}, ${object} goes from rank ${was} to ${out}; the two ranks overlap, so these steps may not have ${verb} it.${note}`;
   }
   const way = after.to < before.from ? "up" : "down";
-  return `${name} moves ${object} ${way} from rank ${was} to ${outcomeText(after, k, searched)}.${note}`;
+  return name !== null
+    ? `${name} moves ${object} ${way} from rank ${was} to ${out}.${note}`
+    : `After ${by}, ${object} moves ${way} from rank ${was} to ${out}.${note}`;
 }
 
 // Tên bước lọc như ADR-0041 ghi ("filtered out at: near-duplicate filter") — engine trả mã bước, không phải chữ
@@ -1207,7 +1383,11 @@ export const TYPED_LABEL = `Or type your own question (up to ${TYPED_MAX} charac
 export const TYPED_PLACEHOLDER = "In Vietnamese or French";
 
 // Bước bị tắt với câu tự gõ → một câu vì sao, ngay dưới nhóm nút của bước đó. `fixed` = số câu hỏi cố định của file
-export function typedOffReason(step: "retrieval" | "transform" | "rerank", fixed: number): string {
+export function typedOffReason(step: "retrieval" | "transform" | "rerank" | "haiku-filter", fixed: number): string {
+  // RAG PR 4a commit 3: lọc Haiku cần điểm Haiku tính sẵn (ADR-0041 Luật chung 9)
+  if (step === "haiku-filter") {
+    return `A typed question cannot use this filter: Claude Haiku scored passages in advance for the ${fixed} fixed questions only.`;
+  }
   if (step === "retrieval") {
     return `A typed question runs BM25 only: dense similarity needs a vector of the question, computed in advance for the ${fixed} fixed questions only.`;
   }
@@ -1252,16 +1432,21 @@ export function typedPassagesAnswer(
 // Ghi chú của Key number "Passages shown" (trước viết tại chỗ trong RagPipelineView): nhóm hoà vắt mốc K hiện cả nhóm
 // (> K), danh sách ngắn hơn K (< K). Thy cho sửa ngay 2026-12-01: câu tự gõ hay ra 0 / 1 đoạn → "Only 1 passages were
 // ranked" sai ngữ pháp, "Only 0 passages…" vô nghĩa
-export function shownNote(shown: number, k: number): string {
+// `filtered`: khối 08 có bộ lọc đã bỏ đoạn (RAG PR 4a commit 3) — danh sách ngắn vì bị lọc, không phải vì ít đoạn được
+// xếp hạng (VD 65 đoạn xếp hạng, lọc Haiku bỏ 62 → "Only 3 passages were ranked" sai)
+export function shownNote(shown: number, k: number, filtered: boolean = false): string {
   // K khác mặc định = người xem tự kéo ở khối 08 → không gọi là lựa chọn thiết kế (review vòng 1 commit 2)
   const why = k === TOP_K_SLIDER.start ? "a design choice" : `K, set in block ${ragNumber("post")}`;
   if (shown > k) {
     const first = k === 1 ? `The first passage (${why}), plus ${shown - 1} tied with it` : `The first ${k} (${why}), plus ${shown - k} tied with the ${ordinal(k)}`;
     return `${first}.`;
   }
-  if (shown === 0) return "No passage was ranked, so none is shown.";
+  if (shown === 0) return filtered ? "No passage is left after the filters, so none is shown." : "No passage was ranked, so none is shown.";
   if (shown < k) {
-    return `Only ${shown} ${shown === 1 ? "passage was" : "passages were"} ranked, fewer than the ${k} the page shows (${why}).`;
+    const few = filtered
+      ? `${shown === 1 ? "passage is" : "passages are"} left after the filters`
+      : `${shown === 1 ? "passage was" : "passages were"} ranked`;
+    return `Only ${shown} ${few}, fewer than the ${k} the page shows (${why}).`;
   }
   return k === 1 ? `The first passage of the ranked list (${why}).` : `The first ${k} of the ranked list (${why}).`;
 }

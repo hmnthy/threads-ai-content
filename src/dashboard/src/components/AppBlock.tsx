@@ -262,6 +262,7 @@ export function RangeSlider({
   step,
   valueText,
   onChange,
+  disabled = false,
 }: {
   label: string; // nhãn hiện, cũng là tên cho trình đọc màn hình
   value: number;
@@ -270,9 +271,12 @@ export function RangeSlider({
   step: number;
   valueText: string;
   onChange: (value: number) => void;
+  // RAG PR 4a commit 3 (Thy chọn 2026-12-10): thanh kéo của bước chưa bật VẪN HIỆN nhưng tắt, câu vì sao do trang đặt
+  // ngay dưới — cùng mẫu `ToggleGroup` `disabled`. `disabled` gốc của input: bỏ khỏi thứ tự Tab, trình đọc màn hình báo
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1">
+    <label className={`flex min-w-0 flex-col gap-1 ${disabled ? "opacity-60" : ""}`}>
       <span className="flex items-baseline justify-between gap-3">
         <span className={TYPE.note}>{label}</span>
         {/* giá trị nằm trong <label> → không ẩn thì thành một phần tên, trình đọc màn hình đọc 2 lần (aria-valuetext) */}
@@ -288,7 +292,8 @@ export function RangeSlider({
         value={value}
         aria-valuetext={valueText}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="h-11 w-full cursor-pointer accent-amber-600"
+        disabled={disabled}
+        className={`h-11 w-full accent-amber-600 ${disabled ? "cursor-not-allowed grayscale" : "cursor-pointer"}`}
       />
     </label>
   );

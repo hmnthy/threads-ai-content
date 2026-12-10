@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:780#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:787#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1263,3 +1263,93 @@ sách 04 / 07 / 08 cùng khung 112px. NIT mới:
   có test engine cho bất biến "khối rerank kết thúc ở ranh giới nhóm hoà" (câu "dưới khối giữ hạng" dựa vào nó).
 - **Đề xuất luật (code-reviewer, lặp)**: câu có nhánh theo trạng thái (K, N, rerank) phải là hàm thuần trong `lib/`
   để test được.
+
+**Commit 3 — lọc Haiku, lọc gần trùng, MMR trong khối 08.** Thy chọn 2026-12-10 (3 câu hỏi bật ra, đều phương án
+khuyên): (1) **cùng khối 08**, theo thứ tự bước Reranking → lọc Haiku → lọc gần trùng → MMR → cắt top-K, mỗi bộ lọc ghi
+"Drops X of the Y passages it receives", một danh sách cuối (lý do: đúng thứ tự `UI-0041-step-order`; tách khối mới cho
+mỗi bước làm trang dài thêm 3 khối mà mỗi khối chỉ có 1 công tắc); (2) **mỗi bước xếp lại một dấu nhỏ** trên dòng đoạn:
+"rerank: 15 ▲ 14", "MMR: 3 ▲ 2" — số là hạng vào bước đó (lý do: một dòng có thể bị 2 bước dời, số "before" chung không
+nói bước nào; lọc không có mũi tên vì chỉ bỏ đoạn, ADR-0041); (3) **mỗi thanh kéo ở bước của nó** — N dưới Reranking luôn
+hiện, tắt kèm lý do "N applies only with reranking" khi không rerank; ngưỡng dưới lọc gần trùng, λ dưới MMR, cùng mẫu;
+K ở dòng "Top-K cut" riêng (lý do: thanh không nhảy cột khi bật / tắt bước — NIT ux-reviewer commit 2; cùng mẫu nút tắt
+kèm lý do của `UI-0037-free-query-bm25-only`; `RangeSlider` thêm tuỳ chọn `disabled`). Câu trả lời khối 08 khi có bước
+khác ngoài rerank gán thay đổi cho cả chuỗi bước đang bật ("After cross-encoder reranking and MMR, …"), vì lọc đánh số
+lại cũng đổi hạng; chỉ rerank thì giữ câu của commit 2.
+
+Số đo 2026-12-10 (script đọc file demo, mọi câu × 7 cách chia = 70 ô, cấu hình mở trang: Hybrid RRF, không biến đổi,
+không câu ngữ cảnh), dùng cho chữ trên trang:
+- *Lọc Haiku*: bỏ 4.343 / 4.580 đoạn nhận vào (94,8%), như nhau với mọi lựa chọn rerank (lọc chấm cả danh sách theo câu
+  hỏi gốc); Q10 rỗng ở cả 7 cách chia (đúng mục đích: không đáp án); 0 ô đáp án đúng bị lọc Haiku loại → ghi chú lọc nói
+  "usually drops most passages" chỉ khi hơn nửa số cặp câu hỏi–đoạn có điểm < 2 (đếm trên file đang mở).
+- *Lọc gần trùng*: cosine cao nhất mỗi cách chia whole 0,6960, post 0,8010, fixed 300 0,7039, fixed 500 0,7497, fixed
+  800 0,8035, recursive 500 0,7436, semantic 0,7456 → ngưỡng 0,95 mặc định bỏ 0 đoạn; 0,80 bỏ 20; 0,70 bỏ 262; 0,60 bỏ
+  1.408 (không rerank). Trang tính cosine cao nhất của cách chia đang chọn và nói ngưỡng hiện tại "drops nothing" hay
+  "can drop passages" (so `≥` như engine), Limits nói 0,95 không bỏ gì trên mọi cách chia.
+- *MMR (λ = 0,5)*: 518 / 700 dòng top 10 bị dời (không rerank); có hoà ở một lượt chọn ở 7 dòng top 10 (không rerank),
+  24 (Haiku), 0 (cross-encoder); rerank + MMR: 396 (cross-encoder) / 298 (Haiku) dòng top 10 mang 2 mũi tên → lý do
+  phương án (2).
+
+*Tự kiểm trước review* (13 trạng thái × 1440 + 375, đo tràn dòng đoạn ở 375 / 768 / 1024 / 1440): 3 lỗi đã sửa — (1) nút
+"Reset the sliders to N = 20, threshold = 0.95, λ = 0.5, K = 10" (`ActionButton` nowrap) rộng hơn khung 375px, trang
+cuộn ngang → "Reset the sliders to their defaults" (mặc định đã ghi ở ghi chú từng thanh); (2) Key number "Passages
+shown" ghi "Only 3 passages were ranked" / "No passage was ranked" khi lọc Haiku bỏ 62 / 65 đoạn đã xếp hạng →
+`shownNote` có nhánh "left after the filters"; (3) chú giải "Keep / drop" + thuật ngữ "Claude Haiku score" nói nhãn
+"never removes a passage" — giờ lọc Haiku bỏ đoạn < 2 → nói nhãn tự nó không bỏ, bộ lọc ở khối 08 mới bỏ.
+
+*Review vòng 1 commit 3* (code, copy, ux, consistency-auditor) — 4 CHẶN đã sửa: (1) MMR nhận đúng 1 đoạn (engine trả
+nguyên, `mmr.ts` — ADR-0041 "giữ nguyên") nhưng trang gắn "MMR value at its pick" lên điểm bước trước (VD logit
+−8.225464; code-reviewer đo 120 / 1.260 cấu hình có MMR, copy 89 / 840) → `mmrPicked` chỉ lấy dòng có `tiedAtPick`
+(engine chỉ đặt ở lượt chọn thật), câu MMR trên danh sách chỉ hiện khi có lượt chọn thật (code + copy); (2) chú giải "Not
+reranked … keeps its rank" sai khi bộ lọc đánh số lại đuôi (post, Q2, cross-encoder + lọc Haiku: "rank 7", hạng lúc tìm
+33; đo 72 / 280 cấu hình) → `notRerankedRule` nói hạng được đếm lại khi bộ lọc đã bỏ đoạn (code); (3) bản đồ bước 9
+"judged off-topic" — lọc bỏ cả điểm 1 "same topic but no help" (403 / 4.050 cặp bị bỏ) → "scored below 2 (not even a
+partial answer)" (code + copy); (4) Method "no arrow … when d is not reranked" sai khi chỉ bật MMR (mọi dòng đều không
+rerank mà vẫn có mũi tên) → "marked “not reranked” (below the top N when reranking is on)" (ux). Test cho (1)–(3), đột
+biến đỏ.
+
+**NIT vòng 1 commit 3 (không sửa trong commit này, Thy xem):**
+- *Chữ (copy + code)*: câu mục đích + Method "Each passage that reranking or MMR moved shows…" — mọi đoạn qua bước đều
+  có dấu, kể cả không đổi chỗ → "goes through … an arrow if it moved"; "two filters" chưa nói lọc gì; nhãn lọc Haiku
+  "below 2" khi chưa biết thang (→ "below 2 of 3: not even a partial answer"); ghi chú lọc Haiku dồn 3 bổ ngữ, nên %
+  (95%); "Drops none" ngay trên "can drop passages" đọc như mâu thuẫn (→ "the closest pair … when both are in the list");
+  nhãn λ vòng (→ "weight on relevance versus variety (1 = relevance only)"); "No post-retrieval step is on" khi Top-K
+  luôn chạy; câu trả lời nhiều bước dồn 4 tên bước + lặp "rank … from rank" (→ "With these 4 steps on, …" — **Thy
+  quyết**); Key number lọc thiếu "the", ghi chú lặp số khi một bộ lọc ("All by …"); "Passages shown" "fewer than the 10
+  the page shows" tự mâu thuẫn khi trang hiện 3 (→ "fewer than K = 10", cả nhánh "were ranked"); chú giải "before and
+  after" khác "in and out" của Method; chú giải "Keep / drop" dòng MMR không còn hiện điểm Haiku làm căn cứ + "Haiku
+  score" khác thuật ngữ "Claude Haiku score"; Method lọc Haiku "tied passages stay tied" (chỉ khi còn ≥ 2); thêm dòng
+  Method "a list of 0 or 1 passage is passed through unchanged"; Limits thêm rủi ro ADR-0041 "2 đoạn hoà lại gần trùng →
+  mã chunk quyết định" (**Thy quyết**); `filtersDroppedNote` không nói lọc gần trùng "did not run" khi lọc Haiku làm
+  rỗng; dòng MMR sau rerank Haiku vẫn hiện keep/drop; công thức "ranges in and out overlap" với MMR chỉ xét khoảng vào
+  (consistency-auditor); dời câu nguồn mặc định (LangChain, "not calibrated") xuống Method để câu trả lời lên gần
+  (**Thy quyết**, PR sau).
+- *Trình bày (ux-reviewer, máy đo PASS 0 vi phạm)*: thanh tỉ lệ Key number "Passages dropped by filters" co về 0–3px ở
+  375 và chữ nowrap tràn ô 5–14px (Q10 cách mép hộp ~6px) → chữ ngắn hơn hoặc sửa `KeyNumbers` (`min-w` thanh + chữ
+  xuống dòng) cho mọi số sau này; "rerank: 12 ▲ 7" ngắt "▲ 7" xuống dòng riêng giữa 2 dấu, dễ gán nhầm cho MMR
+  (`MovedMark`); Key number lọc chưa có `term`; `Step` trùng `Control`; nhãn kép "Top-K cut (…)" + "K: …"; ký hiệu "▲▼"
+  tràn ô chú giải 7px + mục "Tied" hiện khi không dòng nào hoà (có từ commit 2); "0.7" cạnh "0.95" (định dạng chung với
+  k1 / b); `gap-6` khối 08 vs `gap-5` khối 03 / 06; **Thy quyết**: khối điều khiển dài ~1.050px (1440) / ~1.900px (375)
+  trước "Answer" → nâng 5 nhãn bước lên vai heading thật (h3) để quét?
+- *Docs (consistency-auditor)*: bảng bản đồ bước hàng 9 (`ui-contract-audit.md` mục `/rag-pipeline`) còn ghi "Còn: lọc
+  gần trùng / Haiku, MMR → commit 3".
+- **Đề xuất luật (code-reviewer, lặp lần 2 — "câu cũ đúng ở trạng thái cũ, sai khi bước mới mở trạng thái mới":
+  "never removes", "keeps its rank")**: mỗi bước pipeline mới → grep câu chú giải / Method có `keeps`, `never`, `always`,
+  `only` quanh đối tượng bước đó chạm, và test tham số hoá cho trạng thái mới; nhánh đặc biệt của engine (≤ 1 dòng, rỗng)
+  phải có ca trong test lớp trang. **ux-reviewer**: `ux-shots` thêm phép đo thanh tỉ lệ Key number ≥ 24px + nowrap không
+  vượt cha, kèm trang mẫu + 1 trạng thái tương tác. Cả hai cần Thy duyệt phạm vi (luật máy = việc riêng).
+
+*Review vòng 2 commit 3* — 0 CHẶN (code, copy, ux, consistency-auditor; agent mới, chỉ soát 4 bản sửa). code-reviewer
+quét engine thật (6.384 lần chạy có MMR: `tiedAtPick` null chỉ khi MMR nhận ≤ 1 đoạn, 780 lần; không lọc thì 0 dòng đuôi
+đổi hạng). NIT mới:
+- *Chữ*: chú giải đuôi khi có lọc "counted again" vs Method "numbered again" (một khái niệm hai tên) + nên thêm "so it can
+  differ from its rank in block 07" (**Thy chọn** a / b); 34% dòng đuôi (2.440 / 7.100) vẫn giữ hạng vì đoạn bị bỏ nằm
+  dưới → "may change after the filters drop passages above it"; Method "below the top N" bỏ sót đoạn hoà với đoạn thứ N,
+  "when reranking is on" thừa; bản đồ bước 9 một câu ~60 từ, "nearly copy" → "nearly duplicate" (**Thy chọn** tách 2
+  câu hay giữ giọng 1 câu như các bước khác); "· · not reranked" (có từ commit 2).
+- *Trình bày (ux, máy đo PASS 0 vi phạm, gợi ý không đổi)*: MMR nhận 1 đoạn vẫn hiện mục chú giải "Moved by reranking or
+  MMR" (6 dòng ở 375) dù không có mũi tên → chỉ hiện khi có ≥ 1 mũi tên, hoặc không gắn dấu MMR khi MMR nhận ≤ 1 đoạn;
+  `MOVED_RULE` chỉ nêu một lý do không mũi tên (khoảng chồng nhau).
+- *Test (code-reviewer)*: phần nối `picked` / `filtered` vào component chưa có test (gỡ dây nối vẫn xanh) — giới hạn đã
+  biết, cùng NIT test nối dây của commit 1–2.
+- **Đề xuất luật (code-reviewer)**: nhãn hiển thị đọc từ trường engine đặt riêng cho bước, không suy từ "có mặt trong
+  output" (lỗi `mmrPicked`).

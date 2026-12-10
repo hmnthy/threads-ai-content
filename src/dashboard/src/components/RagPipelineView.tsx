@@ -23,7 +23,7 @@ import {
   type KeyNumber,
 } from "@/components/AppBlock";
 import { MIX_MAX, MIX_MIN } from "@/components/PostingTimeHeatmap";
-import { POST_LIMITS, postMethodSteps, PostRetrievalControls } from "@/components/RagPostRetrieval";
+import { postLimits, postMethodSteps, PostRetrievalControls } from "@/components/RagPostRetrieval";
 import { TermGroups, type TermGroup } from "@/components/TermGlossary";
 import { getRagDemoFile } from "@/lib/api";
 import { count } from "@/lib/landing";
@@ -43,12 +43,13 @@ import {
   chunkParts,
   cosineOf,
   haikuKeeps,
+  haikuScore,
   NO_METADATA_FILTER,
   straddlingChunks,
   type MetadataSelection,
   type ThreadPart,
 } from "@/lib/ragDemo/filters.ts";
-import { arrows, DEFAULT_PIPELINE, runPipeline, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
+import { DEFAULT_PIPELINE, runPipeline, type FilterStep, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
 import { RRF_K } from "@/lib/ragDemo/fuse.ts";
 import { matchSpans, queryMatcher, type QueryMatcher } from "@/lib/ragDemo/highlight.ts";
 import type { Rerank } from "@/lib/ragDemo/rerank.ts";
@@ -64,10 +65,17 @@ import type { Row } from "@/lib/ragDemo/rank.ts";
 import {
   ALPHA_LABEL,
   ALPHA_SLIDER,
-  beforeText,
+  filtersDroppedNote,
+  haikuLowPairs,
+  MMR_LIST_NOTE,
+  mmrPicked,
+  notRerankedRule,
   MOVED_NAME,
   MOVED_RULE,
   movedText,
+  stepMarks,
+  stepMarkText,
+  type StepMark,
   ordinal,
   postAnswer,
   rerankedNote,
@@ -198,6 +206,13 @@ type Settings = {
   // RAG PR 4a commit 2: thanh kéo N (cỡ khối rerank) và K (số đoạn danh sách cuối hiện) của khối 08; giá trị nguyên
   topN: number;
   topK: number;
+  // RAG PR 4a commit 3: lọc Haiku, lọc gần trùng (vị trí thanh kéo ngưỡng 50–100), MMR (vị trí λ 0–100) — công tắc
+  // mặc định tắt (ADR-0041 Luật chung 1); thanh kéo giữ vị trí khi tắt bước, như k1 / b
+  haikuFilter: boolean;
+  nearDuplicate: boolean;
+  threshold: number;
+  mmr: boolean;
+  lambda: number;
 };
 
 // Mặc định khi mở trang (ADR-0041): câu 1, recursive 500, câu ngữ cảnh tắt, không biến đổi, hybrid RRF, chưa rerank,
@@ -218,16 +233,21 @@ const START: Settings = {
   metadata: NO_METADATA_FILTER,
   topN: TOP_N_SLIDER.start,
   topK: TOP_K_SLIDER.start,
+  haikuFilter: DEFAULT_PIPELINE.haikuFilter,
+  nearDuplicate: DEFAULT_PIPELINE.nearDuplicate,
+  threshold: DEFAULT_PIPELINE.nearDuplicateThreshold,
+  mmr: DEFAULT_PIPELINE.mmr,
+  lambda: DEFAULT_PIPELINE.lambda,
 };
 
 // Mặc định của K cho chữ không theo trạng thái (bảng thuật ngữ); khối 07 / 08 dùng `settings.topK`
 const K_DEFAULT = TOP_K_SLIDER.start;
 
-// Cấu hình thật sự chạy: câu tự gõ chỉ BM25, không biến đổi, không rerank (ADR-0041 Luật chung 9 — engine ném lỗi nếu
+// Cấu hình thật sự chạy: câu tự gõ chỉ BM25, không biến đổi, không rerank, không lọc Haiku (ADR-0041 Luật chung 9 — engine ném lỗi nếu
 // nhận câu tự gõ với bước khác). Trang hiện nút theo cấu hình này; các nút không chạy được tắt kèm lý do
 function effectiveSettings(settings: Settings): Settings {
   return settings.source === "typed"
-    ? { ...settings, retriever: "bm25", transform: "none", rerank: "none" }
+    ? { ...settings, retriever: "bm25", transform: "none", rerank: "none", haikuFilter: false }
     : settings;
 }
 
@@ -326,6 +346,11 @@ export function RagPipelineView() {
       metadata: view.metadata,
       topN: view.topN,
       topK: view.topK,
+      haikuFilter: view.haikuFilter,
+      nearDuplicate: view.nearDuplicate,
+      nearDuplicateThreshold: view.threshold,
+      mmr: view.mmr,
+      lambda: view.lambda,
     };
     const query = typedText === null ? { question } : { freeText: typedText };
     // Khối 07 hiện danh sách ngay sau bước tìm: chạy lại cùng cấu hình với mọi bước sau tắt (Thy chọn tách theo bước,
@@ -355,6 +380,11 @@ export function RagPipelineView() {
     view.metadata,
     view.topN,
     view.topK,
+    view.haikuFilter,
+    view.nearDuplicate,
+    view.threshold,
+    view.mmr,
+    view.lambda,
   ]);
 
   if (failed) {
@@ -409,6 +439,7 @@ export function RagPipelineView() {
         result={result}
         gold={gold}
         before={goldRetrieved}
+        received={retrieved?.final?.length ?? null}
         update={update}
       />
       <AboutBlock demo={demo} />
@@ -816,9 +847,10 @@ function PassagesBlock({
   );
 }
 
-// Khối 08 Post-retrieval (RAG PR 4a commit 2, Thy chọn 2026-12-09): rerank + thanh kéo N / K + danh sách cuối; mỗi dòng
-// đã rerank ghi hạng ở khối 07 + mũi tên. Không rerank → không lặp danh sách của khối 07 (cùng thứ tự), chỉ câu trả lời
-// + Key numbers. `before` = hạng đáp án ở danh sách khối 07
+// Khối 08 Post-retrieval (RAG PR 4a commit 2, Thy chọn 2026-12-09): rerank + thanh kéo N / K + danh sách cuối. Commit 3
+// (Thy chọn 2026-12-10): lọc Haiku, lọc gần trùng, MMR cùng khối này, theo thứ tự pipeline; mỗi dòng ghi một dấu cho mỗi
+// bước xếp lại ("rerank: 15 ▲ 14", "MMR: 3 ▲ 2"). Không bước nào bật → không lặp danh sách của khối 07 (cùng thứ tự),
+// chỉ câu trả lời + Key numbers. `before` = hạng đáp án ở danh sách khối 07; `received` = số đoạn khối 07 xếp hạng
 function PostRetrievalBlock({
   demo,
   question,
@@ -827,6 +859,7 @@ function PostRetrievalBlock({
   result,
   gold,
   before,
+  received,
   update,
 }: {
   demo: DemoFile;
@@ -836,6 +869,7 @@ function PostRetrievalBlock({
   result: PipelineResult | null;
   gold: GoldAnswer | null;
   before: GoldAnswer | null;
+  received: number | null;
   update: (patch: Partial<Settings>) => void;
 }) {
   const typed = typedText !== null;
@@ -843,7 +877,7 @@ function PostRetrievalBlock({
   const pending = pendingOf(demo);
   const K = settings.topK;
   const inProgress = result !== null && result.final === null;
-  const { ranker, ranked, shown, goldChunks, withContext, matcher, unmarkedRow, mergedQueries } = useListView(
+  const { ranker, shown, goldChunks, withContext, matcher, unmarkedRow, mergedQueries } = useListView(
     demo,
     question,
     typed,
@@ -853,20 +887,26 @@ function PostRetrievalBlock({
   const listEmpty = result !== null && result.final !== null && result.final.length === 0;
   const step = result?.rerank ?? null;
   const block = step === null ? 0 : step.output.filter((row) => !row.notReranked).length;
-  // Hạng ở danh sách vào rerank (= danh sách khối 07) + mũi tên, theo mã chunk. Commit này danh sách cuối = đầu ra rerank;
-  // đuôi "not reranked" không có mũi tên (ADR-0041) và không cần "before" (hạng giữ nguyên, nhãn đã nói)
-  const movedOf = useMemo(() => {
-    if (step === null) return null;
-    const input = new Map(step.input.map((row) => [row.chunk, row]));
-    const out = arrows(step);
-    return new Map(
-      step.output.map((row, i) => {
-        const was = input.get(row.chunk);
-        if (was === undefined) throw new Error(`chunk ${row.chunk} is not in the rerank input`);
-        return [row.chunk, { from: was.tiedFrom, to: was.tiedTo, arrow: out[i] }] as const;
-      }),
-    );
-  }, [step]);
+  // Bước của khối đang bật theo LỰA CHỌN (danh sách rỗng thì bước không chạy nhưng câu vẫn nói theo lựa chọn)
+  const postOn = settings.rerank !== "none" || settings.haikuFilter || settings.nearDuplicate || settings.mmr;
+  // Dấu hạng vào + mũi tên theo từng bước xếp lại (hàm thuần `stepMarks`, có test); dòng do MMR chọn
+  const marks = useMemo(() => (result === null ? new Map<number, StepMark[]>() : stepMarks(result)), [result]);
+  // chỉ dòng MMR thật sự chọn mang giá trị MMR (danh sách 1 đoạn đi qua nguyên vẹn — `mmrPicked`)
+  const picked = useMemo(() => mmrPicked(result?.mmr ?? null), [result]);
+  const haikuPairs = useMemo(() => haikuLowPairs(demo), [demo]);
+  // Cosine cao nhất giữa 2 đoạn: của cách chia đang chọn (câu dưới thanh ngưỡng) và trên mọi cách chia (Limits) — đọc
+  // từ file, không chép số ADR-0041 (đo trên file cũ)
+  const highestHere = useMemo(() => cosineSpread(demo, settings.way)?.high.value ?? null, [demo, settings.way]);
+  const highestAll = useMemo(() => {
+    const values = WAYS.map((way) => cosineSpread(demo, way)?.high.value ?? null).filter((v): v is number => v !== null);
+    return values.length === 0 ? null : Math.max(...values);
+  }, [demo]);
+  const droppedOf = (filter: FilterStep | null) =>
+    filter === null ? null : { dropped: filter.dropped.length, received: filter.rows.length + filter.dropped.length };
+  const haikuDropped = droppedOf(result?.haikuFilter ?? null);
+  const nearDropped = droppedOf(result?.nearDuplicate ?? null);
+  const firstFilter = haikuDropped ?? nearDropped;
+  const droppedTotal = (haikuDropped?.dropped ?? 0) + (nearDropped?.dropped ?? 0);
   const cause = {
     context: pending.context && withContext,
     transformed: pending.transformed && settings.transform !== "none",
@@ -890,11 +930,31 @@ function PostRetrievalBlock({
             value: count(block),
             label: "Passages reranked",
             term: "top-n",
-            share: { part: block, whole: ranked.length, of: `${count(ranked.length)} ranked passages` },
-            note: rerankedNote(block, ranked.length, settings.topN),
+            // mẫu số = danh sách rerank nhận (= khối 07), không phải danh sách cuối (lọc có thể đã bỏ bớt)
+            share: { part: block, whole: step.output.length, of: `${count(step.output.length)} ranked passages` },
+            note: rerankedNote(block, step.output.length, settings.topN),
           },
         ]),
-    { value: count(shown.length), label: "Passages shown", term: "top-k", note: shownNote(shown.length, K) },
+    ...(firstFilter === null
+      ? []
+      : [
+          {
+            value: count(droppedTotal),
+            label: "Passages dropped by filters",
+            share: {
+              part: droppedTotal,
+              whole: firstFilter.received,
+              of: `${count(firstFilter.received)} passages the filters receive`,
+            },
+            note: filtersDroppedNote(haikuDropped?.dropped ?? null, nearDropped?.dropped ?? null),
+          },
+        ]),
+    {
+      value: count(shown.length),
+      label: "Passages shown",
+      term: "top-k",
+      note: shownNote(shown.length, K, droppedTotal > 0),
+    },
   ];
   const answer =
     typedText === ""
@@ -905,24 +965,36 @@ function PostRetrievalBlock({
             question,
             typed,
             rerank: settings.rerank,
+            haikuFilter: settings.haikuFilter,
+            nearDuplicate: settings.nearDuplicate,
+            mmr: settings.mmr,
             before: before?.main ?? null,
             after: gold?.main ?? null,
             block,
+            received: received ?? undefined,
             k: K,
             searched,
             listEmpty,
           });
+  const showList = !noList && postOn && !listEmpty;
+  // Lọc Haiku làm rỗng danh sách (VD Q10): "no passages left after: …" (Luật chung 6) thay cho danh sách
+  const emptyByPost = !noList && listEmpty && result?.emptyAfter === "haiku-filter";
   return (
     <Section
       id="post"
       n={ragNumber("post")}
       short={ragShort("post")}
       title="Where the answer lands"
-      purpose={`Choose whether the top of block ${ragNumber("passages")}’s list is reranked, how many passages are reranked (N) and how many the final list shows (K). Each reranked passage shows its rank before and how far it moved.`}
+      purpose={`Choose which steps run on block ${ragNumber("passages")}’s list, in pipeline order: reranking its top N passages, two filters, and MMR; then how many passages the final list shows (K). Each passage that reranking or MMR moved shows its rank going into that step and how far it moved.`}
     >
       <PostRetrievalControls
         settings={settings}
         offReason={typed ? typedOffReason("rerank", demo.questions.length) : null}
+        haikuOffReason={typed ? typedOffReason("haiku-filter", demo.questions.length) : null}
+        haikuDropped={haikuDropped}
+        nearDropped={nearDropped}
+        highestCosine={highestHere}
+        haikuPairs={haikuPairs}
         update={update}
       />
       <AnswerRow
@@ -930,13 +1002,15 @@ function PostRetrievalBlock({
         points={noList || typed ? [] : unitPoints(question, gold, searched, K)}
         keyNumbers={noList ? undefined : keyNumbers}
         extra={
-          noList || step === null ? undefined : (
+          !showList ? undefined : (
             <PassagesNotes
               hasAnswer={!typed}
               settings={settings}
               fallbackNote={null}
               shown={shown}
-              moved
+              moved={marks.size > 0}
+              mmr={picked.size > 0}
+              filtered={droppedTotal > 0}
               legend={contextCopy(pending).legend}
               matchRule={matchLegend(
                 ranker,
@@ -950,7 +1024,9 @@ function PostRetrievalBlock({
           )
         }
         below={
-          noList || step === null ? undefined : (
+          emptyByPost ? (
+            <p className={`m-0 ${TYPE.body}`}>{emptyListSentence(searched, result?.emptyAfter ?? null)}</p>
+          ) : !showList ? undefined : (
             <ol className="m-0 flex list-none flex-col p-0">
               {shown.map((row, i) => (
                 <PassageRow
@@ -960,7 +1036,13 @@ function PostRetrievalBlock({
                   row={row}
                   position={i + 1}
                   k={K}
-                  moved={row.notReranked ? null : (movedOf?.get(row.chunk) ?? null)}
+                  marks={marks.get(row.chunk) ?? []}
+                  mmrPicked={picked.has(row.chunk)}
+                  keep={
+                    settings.rerank === "haiku" && !row.notReranked && !typed
+                      ? haikuKeeps(haikuScore(demo, question, settings.way, row.chunk))
+                      : null
+                  }
                   retriever={ranker}
                   rerank={settings.rerank}
                   isGold={goldChunks.has(row.chunk)}
@@ -974,7 +1056,7 @@ function PostRetrievalBlock({
           )
         }
       />
-      <MethodSection steps={postMethodSteps(rerankPromptVersion(demo))} limits={[...POST_LIMITS]} />
+      <MethodSection steps={postMethodSteps(rerankPromptVersion(demo))} limits={postLimits(highestAll)} />
     </Section>
   );
 }
@@ -1149,14 +1231,18 @@ function PassagesNotes({
   legend,
   matchRule,
   hasAnswer,
+  mmr = false,
+  filtered = false,
 }: {
   settings: Settings;
   fallbackNote: string | null;
   shown: Row[];
-  moved: boolean; // RAG PR 4a commit 2: danh sách có cột hạng trước rerank + mũi tên (khối 08 khi rerank chạy)
+  moved: boolean; // RAG PR 4a commit 2: danh sách có dấu hạng vào + mũi tên (khối 08 khi rerank / MMR chạy)
+  mmr?: boolean; // RAG PR 4a commit 3: MMR chạy → câu MMR_LIST_NOTE + mục "tied at this pick" khi có dòng mang nó
   legend: string;
   matchRule: string;
   hasAnswer: boolean; // câu tự gõ: không đoạn nào mang ★ → bỏ mục ★ khỏi chú giải
+  filtered?: boolean; // khối 08: bộ lọc đã bỏ đoạn → hạng của đuôi "not reranked" được đánh số lại
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -1169,6 +1255,8 @@ function PassagesNotes({
           of the retrieval step, so two setups with different retrieval can order the same Haiku scores differently.
         </p>
       ) : null}
+      {/* UI-0041-stable-rerank-ties cột E: hạng sau MMR phụ thuộc bước trước, nói như với rerank Haiku */}
+      {mmr ? <p className={`m-0 ${TYPE.body}`}>{MMR_LIST_NOTE}</p> : null}
       <PassageLegend
         hasAnswer={hasAnswer}
         rerank={settings.rerank}
@@ -1176,7 +1264,9 @@ function PassagesNotes({
         k={settings.topK}
         moved={moved}
         notReranked={settings.rerank !== "none" && shown.some((row) => row.notReranked)}
+        filtered={filtered}
         acrossCut={shown.length > settings.topK}
+        tiedAtPick={mmr && shown.some((row) => (row.tiedAtPick ?? 0) > 0)}
         context={contextEffective(settings.way, settings.context)}
         contextRule={legend}
         matchRule={matchRule}
@@ -1193,6 +1283,8 @@ function PassageLegend({
   moved,
   notReranked,
   acrossCut,
+  tiedAtPick = false,
+  filtered = false,
   context,
   contextRule,
   matchRule,
@@ -1204,6 +1296,8 @@ function PassageLegend({
   moved: boolean;
   notReranked: boolean;
   acrossCut: boolean;
+  tiedAtPick?: boolean;
+  filtered?: boolean;
   context: boolean;
   contextRule: string;
   matchRule: string;
@@ -1226,11 +1320,14 @@ function PassageLegend({
   if (acrossCut) {
     items.push({ mark: <Mark>+</Mark>, name: "Tied across the cut", rule: k === 1 ? "tied with the first passage, so it is shown too, even though K = 1." : `tied with the ${ordinal(k)} passage, so it is shown even though it is past the first ${k}.` });
   }
+  if (tiedAtPick) {
+    items.push({ mark: <Mark>≈</Mark>, name: "Tied at this pick", rule: "MMR gave other passages the same value when it picked this one; it took the passage that came first in the step before. The label says how many others." });
+  }
   if (notReranked) {
-    items.push({ mark: <Mark>·</Mark>, name: "Not reranked", rule: `outside the top ${n}; it keeps its rank and score from retrieval, and has no arrow.` });
+    items.push({ mark: <Mark>·</Mark>, name: "Not reranked", rule: notRerankedRule(n, filtered) });
   }
   if (rerank === "haiku") {
-    items.push({ mark: <Mark>✓</Mark>, name: "Keep / drop", rule: "Haiku score 2 or more is “keep”, below 2 is “drop”; the label does not remove the passage." });
+    items.push({ mark: <Mark>✓</Mark>, name: "Keep / drop", rule: "Haiku score 2 or more is “keep”, below 2 is “drop”; the label itself does not remove the passage (the Haiku relevance filter does, when it is on)." });
   }
   if (context) {
     items.push({
@@ -1273,7 +1370,9 @@ function PassageRow({
   row,
   position,
   k,
-  moved = null,
+  marks = [],
+  mmrPicked = false,
+  keep = null,
   retriever,
   rerank,
   isGold,
@@ -1287,8 +1386,12 @@ function PassageRow({
   row: Row;
   position: number;
   k: number;
-  // RAG PR 4a commit 2 (Thy chọn 2026-12-09): hạng ở danh sách khối 07 + mũi tên (null = không vẽ, ADR-0041)
-  moved?: { from: number; to: number; arrow: number | null } | null;
+  // RAG PR 4a commit 3 (Thy chọn 2026-12-10): mỗi bước xếp lại (rerank, MMR) một dấu "rerank: 15 ▲ 14" (ADR-0041)
+  marks?: readonly StepMark[];
+  mmrPicked?: boolean; // dòng do MMR chọn: điểm hiện = giá trị MMR lúc chọn
+  // Nhãn keep / drop của rerank Haiku theo ĐIỂM HAIKU của đoạn (null = không nhãn) — không đọc `row.score`, vì sau MMR
+  // điểm của dòng là giá trị MMR
+  keep?: boolean | null;
   retriever: Retriever;
   rerank: Rerank;
   isGold: boolean;
@@ -1306,7 +1409,10 @@ function PassageRow({
     tied ? "= tied" : null,
     position > k ? "+ tied across the cut" : null,
     row.notReranked && rerank !== "none" ? "· not reranked" : null,
-    rerank === "haiku" && !row.notReranked ? (haikuKeeps(row.score) ? "✓ keep" : "✗ drop") : null,
+    keep === null ? null : keep ? "✓ keep" : "✗ drop",
+    mmrPicked && (row.tiedAtPick ?? 0) > 0
+      ? `≈ tied at this pick with ${row.tiedAtPick} ${row.tiedAtPick === 1 ? "other" : "others"}`
+      : null,
   ].filter((label): label is string => label !== null);
   return (
     <li className="grid grid-cols-1 gap-3 border-t border-border-hairline py-5 first:border-t-0 sm:grid-cols-[112px_minmax(0,1fr)] sm:gap-6">
@@ -1316,13 +1422,15 @@ function PassageRow({
         <span className={`${TYPE.mono} shrink-0 whitespace-nowrap font-semibold text-text-primary`}>
           rank {rankText(row.tiedFrom, row.tiedTo)}
         </span>
-        <span className={`${TYPE.mono} text-text-secondary`}>{scoreText(row.score, rerank, row.notReranked)}</span>
-        <span className={TYPE.label}>{scoreName(retriever, rerank, row.notReranked, mergedQueries, fusion)}</span>
+        <span className={`${TYPE.mono} text-text-secondary`}>{scoreText(row.score, rerank, row.notReranked, mmrPicked)}</span>
+        <span className={TYPE.label}>{scoreName(retriever, rerank, row.notReranked, mergedQueries, fusion, mmrPicked)}</span>
         {/* UI-0037-static-precomputed: điểm Haiku là kết quả LLM → ghi model + phiên bản prompt (code-reviewer vòng 1) */}
-        {rerank === "haiku" && !row.notReranked ? (
+        {rerank === "haiku" && !row.notReranked && !mmrPicked ? (
           <span className={TYPE.label}>prompt version {promptVersion(demo, "rerank")}</span>
         ) : null}
-        {moved ? <MovedMark moved={moved} /> : null}
+        {marks.map((mark) => (
+          <MovedMark key={mark.step} mark={mark} />
+        ))}
       </div>
       <div className="flex min-w-0 flex-col gap-2">
         <span className={TYPE.label}>
@@ -1336,14 +1444,13 @@ function PassageRow({
   );
 }
 
-// Hạng trước rerank + mũi tên (ADR-0041 mục "Mũi tên đổi hạng"): ký hiệu ẩn khỏi trình đọc màn hình, đọc câu đầy đủ
-function MovedMark({ moved }: { moved: { from: number; to: number; arrow: number | null } }) {
-  const arrow = moved.arrow === null ? null : movedText(moved.arrow);
+// Hạng vào một bước xếp lại + mũi tên (ADR-0041 mục "Mũi tên đổi hạng"): ký hiệu ẩn khỏi trình đọc màn hình, đọc câu
+// đầy đủ. ux-reviewer vòng 1 commit 2: cả cụm nowrap tràn cột trái → 2 mảnh, mỗi mảnh không ngắt, xuống dòng giữa 2 mảnh
+function MovedMark({ mark }: { mark: StepMark }) {
+  const arrow = mark.arrow === null ? null : movedText(mark.arrow);
   return (
-    // ux-reviewer vòng 1 commit 2: cả cụm nowrap tràn cột trái 11–26px, "▲ 14" dính vào chữ đoạn → 2 mảnh, mỗi mảnh
-    // không ngắt, xuống dòng giữa 2 mảnh khi cột hẹp
     <span className={`${TYPE.mono} inline-flex flex-wrap gap-x-2 text-text-secondary`}>
-      <span className="whitespace-nowrap">{beforeText(moved.from, moved.to)}</span>
+      <span className="whitespace-nowrap">{stepMarkText(mark)}</span>
       {arrow ? (
         <span className="whitespace-nowrap">
           <span aria-hidden="true" className="font-semibold text-amber-700">
@@ -2772,7 +2879,7 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "haiku-score",
           term: "Claude Haiku score",
-          plain: `A score from 0 to 3 that Claude Haiku 5.5 gave each question–passage pair: 0 not about the question’s topic, 1 same topic but no help, 2 partly answers, 3 answers directly. ${keep} or more is labelled “keep” (a design choice); on this page the label never removes a passage.`,
+          plain: `A score from 0 to 3 that Claude Haiku 5.5 gave each question–passage pair: 0 not about the question’s topic, 1 same topic but no help, 2 partly answers, 3 answers directly. ${keep} or more is labelled “keep” (a design choice). The label itself removes no passage; the Haiku relevance filter in block ${ragNumber("post")} is the step that drops passages below ${keep}.`,
         },
       ],
     },
