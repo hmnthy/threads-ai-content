@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "@phosphor-icons/react/dist/ssr";
 import { TYPE } from "@/lib/typeScale";
-import { SECTION, SectionHead, StatusPill, type RoadmapStatus } from "@/components/LandingParts";
+import { LAYER_GRID, SECTION, SectionHead, StatusPill, type RoadmapStatus } from "@/components/LandingParts";
 import { axisPct, count, HERO_ENGLISH, pct, rankAmongOthers, rowSwarm, type LandingData } from "@/lib/landing";
 
 // "How it solves" (handoff §3.3): 3 tầng sản phẩm — thống kê, NLP, knowledge base — theo 1 content unit thật. Trạng
@@ -16,7 +16,6 @@ function Layer({
   title,
   status,
   body,
-  extra,
   slotLabel,
   children,
 }: {
@@ -24,7 +23,6 @@ function Layer({
   title: string;
   status: RoadmapStatus;
   body: string;
-  extra?: ReactNode; // câu phụ ngay dưới thân lớp (VD link tới trang demo của lớp 03)
   slotLabel: string;
   children: ReactNode;
 }) {
@@ -44,7 +42,6 @@ function Layer({
       {/* Cùng màu với mọi tiêu đề khối (T3); "chưa làm" thấy qua pill trạng thái + viền đứt nét */}
       <h3 className={`m-0 ${TYPE.h2}`}>{title}</h3>
       <p className={`m-0 ${TYPE.body}`}>{body}</p>
-      {extra}
       <div
         className={`mt-auto flex flex-col gap-2.5 rounded-xl px-4 py-3.5 ${live ? "bg-bg-sunken" : "bg-bg-card"}`}
       >
@@ -71,6 +68,67 @@ function Connector({ to, label, live }: { to: "left" | "right"; label: string; l
 
 // Cột nối 96px: nhãn mũi tên 12px vừa trong cột (64px làm chữ "comparison" tràn); cùng khoảng cách với Q1–Q3
 const GRID = "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)_96px_minmax(0,1fr)]";
+
+// Dải lộ trình cuối section (Thy 2026-12-11: người xem không thấy các trang dẫn tới đâu — thay dòng chữ 13px cũ). Là
+// đích đến, KHÔNG phải tầng thứ 4 (UI-0001-dropped-scope: đúng 3 tầng). Trang demo không được gọi là knowledge base;
+// knowledge base và chatbot đều `next` (UI-0001-kb-next). Link tới demo chuyển từ lớp 03 xuống đây để không nói 2 lần
+const STEPS: { name: string; status: RoadmapStatus; body: string; link?: { href: string; label: string } }[] = [
+  {
+    name: "RAG pipeline demo",
+    status: "live",
+    body: "Shows how each search step changes the ranking, on a small frozen set of content units. It writes no answer.",
+    link: { href: "/rag-pipeline", label: "Open the RAG pipeline demo" },
+  },
+  {
+    name: "Knowledge base",
+    status: "next",
+    body: "The Search layer above, once built, and updated as new content units and answers arrive.",
+  },
+  {
+    name: "Chatbot for followers",
+    status: "next",
+    body: "Will answer followers' questions from the knowledge base, on Thy's own website. Built only after the knowledge base passes its test.",
+  },
+];
+
+function WhereThisLeads() {
+  return (
+    <div className="flex flex-col gap-6 pt-6">
+      <div className="flex flex-col gap-1.5">
+        <h3 className={`m-0 ${TYPE.h2}`}>Where this leads</h3>
+        <p className={`m-0 ${TYPE.body}`}>
+          The demo shows how search works. The knowledge base and the chatbot are still to be built, in that order.
+        </p>
+      </div>
+      <ol className={`m-0 grid list-none grid-cols-1 gap-y-8 p-0 ${LAYER_GRID}`}>
+        {STEPS.map((step) => (
+          <li
+            key={step.name}
+            className={`flex flex-col gap-2.5 border-t-[3px] pt-4 ${
+              step.status === "live" ? "border-amber-600" : "border-dashed border-chart-dot-faint"
+            }`}
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <h4 className={`m-0 ${TYPE.h3}`}>{step.name}</h4>
+              <StatusPill status={step.status} />
+            </div>
+            <p className={`m-0 ${TYPE.body}`}>{step.body}</p>
+            {step.link ? (
+              <p className={`m-0 ${TYPE.body}`}>
+                <Link
+                  href={step.link.href}
+                  className="inline-flex min-h-[44px] items-center font-medium text-amber-700 underline underline-offset-4"
+                >
+                  {step.link.label}
+                </Link>
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 export function LandingSolution({ data }: { data: LandingData | null }) {
   const hero = data?.hero ?? null;
@@ -212,17 +270,6 @@ export function LandingSolution({ data }: { data: LandingData | null }) {
             title="Search"
             status="next"
             body="Answers Q3. Content units and the answers to followers will become one knowledge base, searched by keyword and by meaning. It will be scored on a test set of real follower questions, once their privacy review is done."
-            // Thy chọn 2026-11-12: lớp 03 giữ `next` (ADR-0037 khung đầu), thêm 1 câu + link tới trang demo; trang demo
-            // không được gọi là knowledge base (UI-0001-kb-next cột E)
-            extra={
-              <p className={`m-0 ${TYPE.note}`}>
-                The retrieval steps can already be tried in a separate demo on a frozen set of content units: it ranks
-                source passages and writes no answer.{" "}
-                <Link href="/rag-pipeline" className="font-medium text-amber-700 underline underline-offset-4">
-                  Open the RAG pipeline demo
-                </Link>
-              </p>
-            }
             slotLabel="This content unit, once built"
           >
             <span className={`${TYPE.mono} text-text-secondary`}>
@@ -233,10 +280,7 @@ export function LandingSolution({ data }: { data: LandingData | null }) {
           </Layer>
         </div>
       </div>
-      <p className={`m-0 ${TYPE.note}`}>
-        A chatbot and a brand site for the channel come after the knowledge base passes its retrieval benchmark, not
-        before.
-      </p>
+      <WhereThisLeads />
     </section>
   );
 }

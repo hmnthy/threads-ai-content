@@ -428,7 +428,9 @@ hạn); không đạt thì mô tả ("not distinguishable"). Số chính là med
 Thứ tự (ADR-0032, 2026-11-01): navbar pill sticky → **Hero** (H1 tagline → dải 4 số kênh + định nghĩa content unit
 → panel hero `00`: câu hỏi làm tiêu đề, khung ANSWER, `ToggleGroup` "Compare with", beeswarm, Method thu gọn — X7) →
 **Problem** (đầu section trải ngang; Q1–Q3 thành 3 cột từ 1024px, mỗi câu h3 26px + "Threads shows / Missing") →
-**Approach** (3 tầng Measure · Group · Search cùng lưới 3 cột với Q1–Q3, cách 96px chỗ mũi tên; dưới 1024px xếp dọc)
+**Approach** (3 tầng Measure · Group · Search cùng lưới 3 cột với Q1–Q3, cách 96px chỗ mũi tên; dưới 1024px xếp dọc;
+cuối section là dải "Where this leads" — demo RAG → knowledge base → chatbot cho follower, cùng lưới 3 cột, `h4` +
+`StatusPill`, Thy 2026-12-11)
 → **Proof** (3 khối của /topics qua `LandingBlocks`: 01 chủ đề + bản đồ 3D, 02 topic so với kênh, 03 độ bền) → **How
 it works** (sơ đồ 960px trên dải tối §2.6, bấm node xem stack; dưới 1024px là danh sách bước) → **About the
 channel** → **CTA** (dải tối) → footer có câu miễn trừ Meta. Một tên "content units" trên cả landing.

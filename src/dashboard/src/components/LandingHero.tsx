@@ -18,17 +18,18 @@ export function LandingHero({ data }: { data: LandingData | null }) {
       <div className="flex flex-col items-center gap-6 text-center">
         {/* Hoạt cảnh chạy 1 lần mỗi 15 giây (Thy 2026-10-29); reduced-motion → bản tĩnh (BrandLogoReplay) */}
         <BrandLogo variant="lockup-replay" height={64} />
-        {/* Định vị sản phẩm (Thy 2026-11-19): sản phẩm AI = ứng dụng NLP + RAG pipeline visualizer, nói ngay trên H1;
+        {/* Định vị sản phẩm (Thy 2026-11-19): sản phẩm AI = ứng dụng NLP + RAG pipeline demo (một tên "demo", Thy 2026-12-11), nói ngay trên H1;
             vai eyebrow trang (label 12px w600 amber, như PageHeader của trang app). H1 giữ tagline (ADR-0009). */}
         <span className="text-[12px] font-semibold tracking-[0.14em] text-amber-700">
-          AN AI PRODUCT · NLP ANALYTICS + RAG PIPELINE VISUALIZER
+          AN AI PRODUCT · NLP ANALYTICS + RAG PIPELINE DEMO
         </span>
         <h1 className="m-0 text-[clamp(44px,6.4vw,76px)] font-extrabold leading-none tracking-[-0.04em] [text-wrap:balance]">
           The algorithm, read back to you.
         </h1>
-        {/* Pitch 2 đoạn (Thy 2026-11-19): đoạn 1 = ý tưởng sản phẩm — kênh nào, của ai, so với gì (tên kênh là link tới
+        {/* Pitch 3 đoạn (2 đoạn đầu Thy 2026-11-19; đoạn 3 = đích đến, Thy 2026-12-11: knowledge base → chatbot cho
+            follower, thì tương lai vì cả hai còn `next` — UI-0001-kb-next): đoạn 1 = ý tưởng sản phẩm — kênh nào, của ai, so với gì (tên kênh là link tới
             Threads thật); đoạn 2 = công nghệ. Cô đọng, rộng 880px (Thy: dùng bớt khoảng trắng 2 bên — nới X8 ~720px).
-            Hai đoạn CÙNG trải hết bề rộng khung (L5; `pretty`, không `balance` — balance co từng đoạn một kiểu, 2 lề lệch
+            Các đoạn CÙNG trải hết bề rộng khung (L5; `pretty`, không `balance` — balance co từng đoạn một kiểu, 2 lề lệch
             nhau, Thy bắt 2026-11-19). */}
         <div className="flex max-w-[880px] flex-col gap-3">
           <p className="m-0 text-[18px] leading-[1.6] text-text-secondary [text-wrap:pretty]">
@@ -36,8 +37,13 @@ export function LandingHero({ data }: { data: LandingData | null }) {
             workers in France, and ranks content units by engagement rate within the channel.
           </p>
           <p className="m-0 text-[18px] leading-[1.6] text-text-secondary [text-wrap:pretty]">
-            An NLP pipeline finds topics in the Vietnamese text by meaning. A RAG pipeline visualizer shows which
+            An NLP pipeline finds topics in the Vietnamese text by meaning. A RAG pipeline demo shows which
             passages each search setup ranks first for a fixed question.
+          </p>
+          <p className="m-0 text-[18px] leading-[1.6] text-text-secondary [text-wrap:pretty]">
+            Unthreaded is heading toward a knowledge base: one searchable collection of the channel&apos;s content units
+            and Thy&apos;s answers to followers. Once its search passes a quality test, a chatbot on Thy&apos;s own website
+            will use it to answer followers.
           </p>
         </div>
         {/* Định nghĩa ngay sau lần đầu dùng từ (Thy 2026-11-01: người lạ không gặp từ trước khi biết nghĩa) */}

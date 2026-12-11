@@ -70,8 +70,9 @@ function buildNodes(data: LandingData | null): Node[] {
       body: "Each topic gets c-TF-IDF keywords and its 3 content units nearest the centre for reading. Claude is called only for topics that need a name or a new one: it receives up to 15 content units nearest the centre, text only, and returns a short English name and description. It does not classify or embed.",
       stack: [["profile", "c-TF-IDF keywords · 3 nearest content units"], ["naming", "Claude API · up to 15 nearest content units, no keywords"], ["output", "topic_N · name history · centroid_similarity per content unit"]], edges: ["e7", "e8", "e9"] },
     { id: "claude", name: "Claude API", tag: "external", x: 625, y: 316, w: 144, h: 94, status: "live", ext: true,
-      body: "Called only when a topic is new, split, merged, has drifted, or was named under an older setup. It receives up to 15 of that topic's content units nearest the centre. No keywords are sent.",
-      stack: [["used for", "cluster names and descriptions only"]], edges: ["e9"] },
+      // Vai Claude ngoài job NLP: 4 việc Haiku tính sẵn của demo RAG (`src/rag_demo/llm_jobs.py:49#Job`, ADR-0037 D7)
+      body: "In the daily job, Claude is called only when a topic is new, split, merged, has drifted, or was named under an older setup. It receives up to 15 of that topic's content units nearest the centre, and no keywords. For the RAG pipeline demo, Claude Haiku 5.5 ran in advance: it translated the passages, wrote their context sentences, rewrote the fixed questions and scored every question–passage pair from 0 to 3.",
+      stack: [["daily job", "topic names and descriptions"], ["RAG demo", "claude-haiku-5-5 · translations · context sentences · question rewrites · 0–3 scores"]], edges: ["e9"] },
     { id: "kb", name: "Knowledge base", tag: "src/kb/", x: 816, y: 312, w: 144, h: 98, status: "next", dashed: true,
       body: "Will index content units and the answers to followers together: keyword and dense retrieval fused, then reranked. It will be scored on a test set of real follower questions, once their privacy review is done, before any chatbot is built on top.",
       stack: [["retrieval", "SQLite FTS5 (BM25) + dense numpy + RRF"], ["rerank", "bge-reranker-v2-m3"], ["gate (provisional)", "recall@10 ≥ 0.80 · nDCG@10 ≥ 0.60"]], edges: ["e10", "e11"] },
