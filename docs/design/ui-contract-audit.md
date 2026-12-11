@@ -1462,7 +1462,8 @@ base: demo đóng băng 19 content unit, knowledge base chưa có code (UI-0001-
 **Đo** (sau khi sửa 5 câu dưới đây). Pitch 3 đoạn, dòng dài nhất 856px ≤ 880px (X8), dòng cuối ngắn nhất 38% dòng dài
 nhất của đoạn (1440px, đoạn 3). Nút "View live dashboard" của hero ở 375px bắt đầu ở 1.085px (màn 812px) — trước đây cũng đã nằm dưới màn hình đầu (NIT (2) cùng mục trên).
 
-**Xem lại khi.** Knowledge base hoặc chatbot lên: đổi pill của dải + thì tương lai ở hero, Problem, About, meta.
+**Xem lại khi.** Knowledge base hoặc chatbot lên: đổi pill của dải + thì tương lai ở hero, About, meta + trang RAG (câu mở đầu,
+Limits khối 01, bảng khối 09).
 
 *Review vòng 1 commit 1* (4 agent) — consistency-auditor, copy-reviewer, ux-reviewer 0 CHẶN; code-reviewer 1 CHẶN đã
 sửa: 2 khoảng dòng ở `ui-contract.md` (`#GRID` của UI-0001-dropped-scope, `#href` của UI-L20260903-landing-vs-app-routes)
@@ -1484,3 +1485,40 @@ có → "own website"; About "answers" chưa được nhắc trước đó.
 - *Tài liệu (auditor, code)*: `UI-0032-landing-layout` chưa nhắc dải; comment hero dài quá bề rộng; tên model Haiku gõ
   tay ở node Claude API.
 - *Máy đo (ux)*: `ux-shots` chỉ chụp node mặc định của How it works; `LandingNav` dính che chữ trong ảnh từng khối.
+
+*Review vòng 2 commit 1* (4 agent mới): 0 CHẶN → commit `4d96703`. **NIT vòng 2 (để lại, Thy xem):**
+- *Chữ*: About lặp "followers … followers", 2 việc cùng gọi "the next step", câu cuối ở vài khổ rớt một mình "a chatbot.";
+  bước Knowledge base của dải không có động từ chính; "questions from the knowledge base" đọc được 2 nghĩa; "Thy's own
+  website" có thể nghe như trang đã có; câu dẫn của dải nói demo "shows how search works" cạnh lớp Search còn `next`.
+- *Máy đo*: `ux-shots` không cuộn tới ảnh ở About nên ảnh chưa tải lúc chụp.
+
+**Commit 2 — trang RAG:**
+- **Một tên**: H1 "RAG pipeline demo" (trước: "RAG pipeline visualization"), eyebrow "Search · Retrieval" (bỏ "demo" lặp);
+  route và tab giữ nguyên. Ghi ở ADR-0037 (dòng trạng thái), không viết lại D1.
+- **Câu mở đầu** thêm: "This page illustrates the kind of search planned for the channel’s **knowledge base**: one
+  searchable collection of its content units and the author’s answers to followers. A future chatbot will use it to answer
+  followers." (bản duyệt viết "It illustrates"; đổi vì câu ngay trước nói về "passage").
+- **Limits khối 01**: "a separate assistant" → "Answering followers is the job of a future chatbot, built only after the
+  knowledge base passes its quality checks."
+- **Khối 09**: bảng "From this demo to the chatbot" — 3 cột demo (live) / knowledge base (next) / chatbot (next), 4 dòng
+  Content, Questions, Output, Bar to pass. Ghi chú "Only the demo exists today; the knowledge base comes next, then the
+  chatbot." (bản duyệt: "Only the first column exists today."; đổi vì ở 375px bảng cuộn ngang, chỉ thấy cột demo). Ngưỡng
+  recall@10 ≥ 0.80, nDCG@10 ≥ 0.60 ghi "Provisional" (`docs/roadmap.md` mục F: tạm, chốt sau baseline đầu) kèm
+  "and better than keyword search alone" (cùng mục F: cận dưới CI > BM25-only).
+- **Khối 10**: nhóm 5 "Measures for the knowledge base" với recall@10, nDCG@10 (công thức + nghĩa ký hiệu, luật N2); nói rõ
+  trang không tính hai số này; câu dẫn của khối thêm ngoại lệ "except the two measures of group 5, which no block computes".
+
+*Review vòng 1 commit 2* (4 agent): 0 CHẶN. **Thy đồng ý sửa ngay 6 câu + 2 link (2026-12-11)**, vì ngưỡng thiếu điều kiện
+"hơn BM25" (cả 4 reviewer nêu) và bộ câu hỏi follower thiếu điều kiện rà soát quyền riêng tư (landing có nêu) làm người đọc
+hiểu cổng dễ hơn thật; "knowledge base" in đậm mà chưa định nghĩa; "Thy" → "the author" (cách gọi của trang này); "them" trỏ
+sang cột bị khuất ở 375px; "found" → "in the first 10" (hạng 11 không được tính). 2 link trong bảng dùng `TermMore` (C2).
+
+**NIT vòng 1 commit 2 (để lại, Thy xem):**
+- *Chữ*: câu dẫn khối 09 chưa nhắc bảng mới; "(real examples below)" nay cách ví dụ một bảng; câu dẫn khối 10 dài, chưa nói
+  công thức của nhóm 5 nằm ngay đó; "To be defined: does each answer…?" trộn trạng thái với câu hỏi; eyebrow "Search ·
+  Retrieval" gần trùng nghĩa; "is kept to ranked passages" cứng.
+- *Công thức*: `log2` và `rel_i` trong chú giải chưa hiện chỉ số dưới; công thức là của một câu hỏi, phần lấy trung bình chỉ
+  nằm ở câu chữ; "correct source" chưa nối với "correct answer (★)" của nhóm 4.
+- *Code + tài liệu*: comment trên `DataTable` còn ghi 3 bảng (nay 4); comment `invariants.toml` còn tên trang cũ; nhóm 5 của
+  khối 10 cũng phải sửa khi knowledge base lên (thêm vào "Xem lại khi"); bảng mới chưa có test.
+- *Ngoài phạm vi PR*: README ×3 còn viết "Q&A assistant" (EN / FR / VI) thay vì chatbot cho follower.

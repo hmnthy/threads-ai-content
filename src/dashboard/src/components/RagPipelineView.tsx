@@ -16,6 +16,7 @@ import {
   RangeSlider,
   Section,
   SubSection,
+  TermMore,
   TextField,
   ToggleGroup,
   TYPE,
@@ -1632,7 +1633,7 @@ function PipelineMapBlock() {
         ]}
         limits={[
           "The reference project lets you pick among many tools at each step (several PDF loaders and vector databases, for example); this demo has one source and precomputed scores, so its choices are narrower.",
-          "Steps 10 and 11 are left out by design: this page is kept to ranked passages so retrieval can be seen directly; answering questions belongs to a separate assistant, built only after a knowledge base passes its quality checks.",
+          "Steps 10 and 11 are left out by design: this page is kept to ranked passages so retrieval can be seen directly. Answering followers is the job of a future chatbot, built only after the knowledge base passes its quality checks.",
         ]}
       />
     </Section>
@@ -2647,6 +2648,59 @@ function CosineMap({
   );
 }
 
+type PathRow = { aspect: string; demo: ReactNode; base: ReactNode; chatbot: ReactNode };
+
+// Thy duyệt 2026-12-11: nói rõ demo này dẫn tới đâu. Chỉ cột đầu có thật; ngưỡng của knowledge base là số tạm ở
+// `docs/roadmap.md` mục F, cổng của chatbot chưa chốt. Không gọi demo là knowledge base (UI-0001-kb-next)
+function PathTable({ demo }: { demo: DemoFile }) {
+  const rows: PathRow[] = [
+    {
+      aspect: "Content",
+      demo: `${count(demo.units.length)} content units, frozen on Nov 5, 2026`,
+      base: "Content units and the author’s answers to followers, updated as new ones arrive",
+      chatbot: "The knowledge base",
+    },
+    {
+      aspect: "Questions",
+      demo: `${count(demo.questions.length)}, fixed in advance; you can also type your own (keyword search only)`,
+      base: "A test set of real follower questions, once their privacy review is done, plus some written by hand",
+      chatbot: "Asked by followers",
+    },
+    {
+      aspect: "Output",
+      demo: "Ranked source passages",
+      base: "Ranked source passages",
+      chatbot: "A written answer based on those passages",
+    },
+    {
+      aspect: "Bar to pass",
+      demo: "None: an illustration, not an evaluation",
+      base: (
+        <>
+          Provisional: <TermMore term="recall-at-10">recall@10</TermMore> ≥ 0.80,{" "}
+          <TermMore term="ndcg-at-10">nDCG@10</TermMore> ≥ 0.60, and better than keyword search alone
+        </>
+      ),
+      chatbot: "To be defined: does each answer stay true to its sources?",
+    },
+  ];
+  const columns: Column<PathRow>[] = [
+    { header: "Aspect", width: "13%", cell: (row) => row.aspect },
+    { header: "This demo (live)", width: "29%", cell: (row) => row.demo },
+    { header: "Knowledge base (next)", width: "31%", cell: (row) => row.base },
+    { header: "Chatbot (next)", width: "27%", cell: (row) => row.chatbot },
+  ];
+  return (
+    <DataTable
+      label="This demo, the knowledge base and the chatbot compared"
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.aspect}
+      minWidth={720}
+    />
+  );
+}
+
 function AboutBlock({ demo }: { demo: DemoFile }) {
   const partly = nonGoldKept(demo, LLM_MAX_SCORE);
   // Mẫu số = cặp NGOÀI đáp án (copy-reviewer 2026-11-12; đo 2026-11-25: 4.012 trong 4.280 cặp)
@@ -2699,36 +2753,41 @@ function AboutBlock({ demo }: { demo: DemoFile }) {
           },
         ]}
         below={
-          examples.length > 0 ? (
-            // UI-0040-honest-data-notes: ví dụ thật cho số trên (reviewer 2026-11-12), đọc chữ từ file đang chạy
-            <SubSection title={examplesHeading(examples.length, partly.total)} note="Real pairs from the demo file, in the English translation.">
-              <ol className="m-0 flex list-none flex-col p-0">
-                {examples.map((example) => {
-                  const q = demo.questions.find((item) => item.number === example.question)!;
-                  const passage = demo.passages[example.passage];
-                  return (
-                    <li
-                      key={`${example.question}-${example.passage}`}
-                      className="flex flex-col gap-2 border-t border-border-hairline py-5 first:border-t-0"
-                    >
-                      <span className={`${TYPE.mono} font-semibold text-text-primary`}>
-                        {example.kind} · Q{q.number} · Haiku score {scoreText(q.llm[example.passage].score, "haiku", false)}
-                      </span>
-                      <p className={`m-0 ${TYPE.body}`}>
-                        <span className="font-semibold text-text-primary">Question:</span> “{q.english}”
-                      </p>
-                      <p className={`m-0 ${TYPE.body}`}>
-                        <span className="font-semibold text-text-primary">Passage:</span> “{showEmoji(passage.en)}”
-                      </p>
-                      <p className={`m-0 ${TYPE.body}`}>
-                        <span className="font-semibold text-text-primary">Why:</span> {example.why}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ol>
+          <div className="flex flex-col gap-6">
+            <SubSection title="From this demo to the chatbot" note="Only the demo exists today; the knowledge base comes next, then the chatbot.">
+              <PathTable demo={demo} />
             </SubSection>
-          ) : null
+            {examples.length > 0 ? (
+              // UI-0040-honest-data-notes: ví dụ thật cho số trên (reviewer 2026-11-12), đọc chữ từ file đang chạy
+              <SubSection title={examplesHeading(examples.length, partly.total)} note="Real pairs from the demo file, in the English translation.">
+                <ol className="m-0 flex list-none flex-col p-0">
+                  {examples.map((example) => {
+                    const q = demo.questions.find((item) => item.number === example.question)!;
+                    const passage = demo.passages[example.passage];
+                    return (
+                      <li
+                        key={`${example.question}-${example.passage}`}
+                        className="flex flex-col gap-2 border-t border-border-hairline py-5 first:border-t-0"
+                      >
+                        <span className={`${TYPE.mono} font-semibold text-text-primary`}>
+                          {example.kind} · Q{q.number} · Haiku score {scoreText(q.llm[example.passage].score, "haiku", false)}
+                        </span>
+                        <p className={`m-0 ${TYPE.body}`}>
+                          <span className="font-semibold text-text-primary">Question:</span> “{q.english}”
+                        </p>
+                        <p className={`m-0 ${TYPE.body}`}>
+                          <span className="font-semibold text-text-primary">Passage:</span> “{showEmoji(passage.en)}”
+                        </p>
+                        <p className={`m-0 ${TYPE.body}`}>
+                          <span className="font-semibold text-text-primary">Why:</span> {example.why}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </SubSection>
+            ) : null}
+          </div>
         }
       />
       <MethodSection
@@ -2953,6 +3012,32 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         },
       ],
     },
+    {
+      // Thy duyệt 2026-12-11: 2 thước đo ở bảng "From this demo to the chatbot" (N2: công thức + nghĩa ký hiệu)
+      title: "5 · Measures for the knowledge base",
+      lead: "Planned for the knowledge base’s test; neither is computed on this page.",
+      entries: [
+        {
+          id: "recall-at-10",
+          term: "recall@10",
+          plain:
+            "The share of a question’s correct sources that appear in the first 10 results, averaged over the test questions. 1 means every correct source is in the first 10.",
+          formula: ["recall@10 = (correct sources in the first 10) ÷ (all correct sources)"],
+        },
+        {
+          id: "ndcg-at-10",
+          term: "nDCG@10",
+          plain:
+            "Normalized discounted cumulative gain: how high the correct sources rank within the first 10 results, averaged over the test questions. 1 means the best possible order.",
+          formula: ["DCG@10 = Σ_{i=1..10} rel_i ÷ log2(i + 1)", "nDCG@10 = DCG@10 ÷ IDCG@10"],
+          where: [
+            "**i**: rank in the list, from 1 to 10; a correct source counts less the lower it ranks.",
+            "**rel_i**: relevance of the source at rank i, for example 1 if it is correct and 0 if not.",
+            "**IDCG@10**: the DCG@10 of the best possible order, so the result always lies between 0 and 1.",
+          ],
+        },
+      ],
+    },
   ];
   return (
     <Section
@@ -2960,7 +3045,7 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
       n={ragNumber("terms")}
       short={ragShort("terms")}
       title="Terms used on this page"
-      purpose="Each term in plain words, in the order the page uses them; the formulas sit in the Method part of each block."
+      purpose="Each term in plain words, in the order the page uses them; the formulas sit in the Method part of each block, except the two measures of group 5, which no block computes."
     >
       <TermGroups intro="Every term means exactly this everywhere on the page." groups={groups} />
     </Section>
