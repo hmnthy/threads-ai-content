@@ -1522,3 +1522,15 @@ sang cột bị khuất ở 375px; "found" → "in the first 10" (hạng 11 khô
 - *Code + tài liệu*: comment trên `DataTable` còn ghi 3 bảng (nay 4); comment `invariants.toml` còn tên trang cũ; nhóm 5 của
   khối 10 cũng phải sửa khi knowledge base lên (thêm vào "Xem lại khi"); bảng mới chưa có test.
 - *Ngoài phạm vi PR*: README ×3 còn viết "Q&A assistant" (EN / FR / VI) thay vì chatbot cho follower.
+
+*Review vòng 2 commit 2* (4 agent mới): 0 CHẶN → commit `120f9b1`. **NIT vòng 2 (để lại, Thy xem):**
+- *Trình bày (ux)*: câu mở đầu trang nay 4 câu trong một đoạn căn giữa (trang app khác ngắn hơn nhiều) → tách 2 câu cuối
+  thành đoạn riêng, cần `PageHeader` nhận 2 đoạn (ux-reviewer khuyên làm ở PR sau chạm trang này); ở 1024px ô ngưỡng xuống
+  dòng giữa "nDCG@10" và "≥ 0.60"; ở 375px công thức `log2(i + 1)` gãy trong ngoặc.
+- *Chữ (copy + code + ux)*: "planned for the channel’s knowledge base" có thể đọc thành knowledge base đã có → "future
+  knowledge base"; "better than keyword search alone" chưa nói tiêu chuẩn (roadmap F: cận dưới CI > BM25-only) và ô chỉ nêu
+  phần tìm kiếm của cổng; "those passages" vẫn trỏ sang cột bên → "the ranked passages"; "followers … followers" lặp ở câu
+  mở đầu; khối 10 chưa có mục "Knowledge base".
+
+**Commit 3 — ảnh README + status**: chụp lại `docs/screenshots/landing.png` và `docs/screenshots/rag-pipeline.png`
+(`npm run screenshots -- landing rag-pipeline`, đã mở xem); chữ README ×3 không đổi.
