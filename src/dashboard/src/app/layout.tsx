@@ -18,7 +18,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: "Unthreaded",
   description:
-    "An AI product built on one real Threads channel, @thydilammuon: NLP topic analytics and a RAG pipeline visualizer, statistics first.",
+    "An AI product built on one real Threads channel, @thydilammuon: NLP topic analytics and a RAG pipeline demo today, a knowledge base and a chatbot for followers next.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

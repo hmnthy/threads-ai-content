@@ -41,7 +41,8 @@ export function LandingAuthor({ data }: { data: LandingData | null }) {
         >
           Thy is a Vietnamese creator living and working in France. She writes on Threads about alternance, job hunting
           and everyday life as an expat. Unthreaded started as a way to understand her own channel from its real posts,
-          and grew into the statistics and NLP case study on this site.
+          and grew into the statistics and NLP case study on this site. The next step is to make those posts, and
+          her answers to followers, searchable for followers: first a knowledge base, then a chatbot.
         </SectionHead>
         {summary ? (
           <div className="flex flex-col gap-2">

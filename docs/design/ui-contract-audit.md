@@ -1431,3 +1431,56 @@ vòng 4. **NIT vòng 3:** Limits "listed second" vs thuật ngữ "listed lower"
 câu Limits 3 ý, "decides it" mơ hồ → tách câu, "only the lower one … decides which"; ADR-0041 dòng 334 / 359 "lọc gần
 trùng giữ đoạn đứng trước" cùng lỗi (ADR đã chốt — đính chính khi PR sau chạm ADR-0041; bảng dòng 216 ghi đúng "đã
 giữ"); câu thuật ngữ Near-duplicate trong `.tsx` không có test (luật `[[forbid]]` đề xuất ở vòng 2 sẽ giữ được).
+
+### Landing + trang RAG nói rõ đích đến: knowledge base → chatbot cho follower (thẻ + chữ Thy duyệt 2026-12-11)
+
+Thy hỏi 2026-12-11: từ landing tới các trang, đã thấy rõ mục tiêu chưa (knowledge base cho chatbot gắn vào thương hiệu
+cá nhân)? Đo trên landing live cùng ngày: "chatbot" hiện 1 lần trong ~3.500 từ, ở dòng 13px cuối Approach; trang RAG chỉ
+có 1 gạch đầu dòng ở Limits khối 01 ("a separate assistant"). **Thy quyết:** chatbot dành cho **follower** (khớp RQ-07
++ bộ câu hỏi follower ở `docs/roadmap.md` E / F), không phải cho nhà tuyển dụng; trang RAG mang một tên, **"demo"** —
+cho thấy ngay đây chưa phải sản phẩm cuối (đóng NIT (4) của mục "Landing nói rõ kênh nào").
+
+**Commit 1 — landing:**
+- **Hero**: eyebrow "… + RAG PIPELINE DEMO"; đoạn 3 mới của pitch: "Unthreaded is heading toward a knowledge
+  base: one searchable collection of the channel's content units and Thy's answers to followers. Once its search passes
+  a quality test, a chatbot on Thy's own website will use it to answer followers."
+- **Meta description**: "An AI product built on one real Threads channel, @thydilammuon: NLP topic analytics and a RAG
+  pipeline demo today, a knowledge base and a chatbot for followers next." (đóng NIT (1) "statistics first" rời).
+- **Problem**: câu dẫn thêm "The third matters to followers too: what they want to ask may already be answered in an old
+  post, or in a reply under it." — 3 câu hỏi cũ chỉ có góc nhìn người làm kênh.
+- **Approach**: dải "Where this leads" thay dòng 13px; câu + link tới demo chuyển từ lớp 03 xuống bước 1 của dải (không
+  nói 2 lần). Chatbot mang pill `next` như knowledge base (UI-0001-status-labels chỉ có 3 nhãn; thứ tự nói bằng chữ
+  "Built only after the knowledge base passes its test").
+- **About**: bio thêm câu cuối "The next step is to make those posts, and her answers to followers, searchable for followers:
+  first a knowledge base, then a chatbot."
+- **How it works, node Claude API**: "cluster names and descriptions only" sai từ PR #41 (promise-audit 2026-11-12, mục
+  2b.1) → kể thêm 4 việc Haiku tính sẵn cho demo.
+
+**Chữ đã loại.** "Test bench" cho trang demo: khối 09 nói demo là minh hoạ, không phải đánh giá. Gọi demo là knowledge
+base: demo đóng băng 19 content unit, knowledge base chưa có code (UI-0001-kb-next).
+
+**Đo** (sau khi sửa 5 câu dưới đây). Pitch 3 đoạn, dòng dài nhất 856px ≤ 880px (X8), dòng cuối ngắn nhất 38% dòng dài
+nhất của đoạn (1440px, đoạn 3). Nút "View live dashboard" của hero ở 375px bắt đầu ở 1.085px (màn 812px) — trước đây cũng đã nằm dưới màn hình đầu (NIT (2) cùng mục trên).
+
+**Xem lại khi.** Knowledge base hoặc chatbot lên: đổi pill của dải + thì tương lai ở hero, Problem, About, meta.
+
+*Review vòng 1 commit 1* (4 agent) — consistency-auditor, copy-reviewer, ux-reviewer 0 CHẶN; code-reviewer 1 CHẶN đã
+sửa: 2 khoảng dòng ở `ui-contract.md` (`#GRID` của UI-0001-dropped-scope, `#href` của UI-L20260903-landing-vs-app-routes)
+trỏ ra ngoài đoạn code được nêu — `check` vẫn xanh vì tên neo còn nằm trong khoảng cũ; sửa luôn 6 khoảng lệch 1–3 dòng
+cùng loại. Lỗi này lặp lại: thêm bằng chứng cho luật máy (a) ở `docs/status.md` 0a; bản mạnh hơn reviewer đề xuất:
+`--fix-refs` dời cả 2 đầu khoảng theo diff so với HEAD, kể cả khi tên neo còn trong khoảng cũ.
+
+**Thy đồng ý sửa 5 câu ngay trong commit này (2026-12-11)**, vì 2 câu đầu làm người đọc tưởng demo lớn lên thành
+chatbot: hero "Where it is heading" ("it" đọc thành demo; "retrieval" chưa giải thích); câu dẫn của dải "Three steps from
+a search demo to a chatbot"; bước Knowledge base lặp lớp 03 mà không nói hai thứ là một; "brand site" nghe như trang đã
+có → "own website"; About "answers" chưa được nhắc trước đó.
+
+**NIT vòng 1 commit 1 (để lại, Thy xem):**
+- *Chữ (copy + ux + code)*: Problem "The third" trỏ tới câu chưa đọc; "RAG" chưa viết đủ chữ ở landing; meta 165 ký tự, chữ "next" ở cuối dễ bị
+  cắt; node Claude API dồn 4 việc vào 1 câu, khoá "RAG demo" lệch tên "RAG pipeline demo"; 3 cách gọi cùng một điều
+  kiện ("quality test" / "its test" / "quality checks").
+- *Trình bày (ux)*: `gap-1.5` / `gap-2.5` lệch lưới 4px; ở 1024 tên "Chatbot for followers" xuống 2 dòng, thân chữ lệch
+  ~23px so với cột bên (đưa pill lên hàng riêng như `Layer`); pill `live` không viền nên thấp hơn `next` 1px.
+- *Tài liệu (auditor, code)*: `UI-0032-landing-layout` chưa nhắc dải; comment hero dài quá bề rộng; tên model Haiku gõ
+  tay ở node Claude API.
+- *Máy đo (ux)*: `ux-shots` chỉ chụp node mặc định của How it works; `LandingNav` dính che chữ trong ảnh từng khối.

@@ -50,7 +50,8 @@ export function LandingProblem({ data }: { data: LandingData | null }) {
         }
       >
         <ChannelLink /> writes for Vietnamese students and workers in France: alternance, job hunting, everyday life.
-        Running the channel raises three questions the Threads app has no screen for.
+        Running the channel raises three questions the Threads app has no screen for. The third matters to followers too:
+        what they want to ask may already be answered in an old post, or in a reply under it.
       </SectionHead>
       <div className={`grid grid-cols-1 gap-y-10 ${LAYER_GRID}`}>
         {questions.map((q) => (
