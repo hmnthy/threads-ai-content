@@ -607,7 +607,7 @@ function AppEngagementPanel({
             ? [
                 "Every comparison is **exploratory**: it depends on where the topic boundaries fall.",
                 `Topics are re-clustered daily with a fixed seed; a few new ${noun.many} or another seed can redraw them, and earlier results have appeared and disappeared.`,
-                "A result becomes a finding only after it passes **a stability rule across random seeds**. That rule is fixed in advance, but it has not been applied yet: the reruns with other seeds have not been done.",
+                "A result becomes a finding only after it passes **a stability rule across random seeds**, fixed in advance. The rule was applied once, to the topics of Nov 4, 2026: no topic stood out that day, so none passed. It has not been applied to the current topics.",
                 `The “stood out in” column is a record, not that rule. It counts the ${tests.history ? `${tests.history.clusterings_compared} ${tests.history.clusterings_compared === 1 ? "clustering" : "clusterings"}` : "clusterings"}${tests.history?.since ? ` tested since ${parisDate(tests.history.since)}` : ""}, leaving out those that gave a topic too few ${noun.many} to test.`,
                 `The clusterings share most of their ${noun.many}, so they are not independent tests. After a merge or split, a topic may count as new and its count starts again.`,
                 "A topic that stood out both ways shows the direction of its current δ, or, while tests are hidden, the direction it stood out in more often.",

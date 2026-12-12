@@ -149,7 +149,8 @@ def popularity_index(insights: PostInsights) -> int:
 
 def engagement_rate(insights: PostInsights) -> float:
     """(likes + replies + reposts + quotes) / views * 100.
-    SỬA lỗi: PostInsights.engagement_rate hiện tại (src/api/models.py) THIẾU quotes."""
+    Thực tế là property `PostInsights.engagement_rate` (src/api/models.py), không phải hàm trong
+    src/analysis/; `quotes` có ở tử số từ 2026-08-30."""
 
 def share_rate(insights: PostInsights) -> float:
     """(reposts + quotes) / views * 100 — 'bao nhiêu người xem đăng lại / trích dẫn' (tên từ ADR-0012).
@@ -231,9 +232,10 @@ chứng mô phỏng (`scripts/topic_method_report.py` mục 5, ở ngưỡng 0.0
 - CI bootstrap percentile của delta đã bị loại: loại trừ 0 quá thường khi topic nhỏ (7.3–16.8% thay vì 5%, mục 5c).
 - **Holm** (`holm_adjust`, Holm 1979) kiểm soát xác suất có ≥ 1 kết luận sai trong cả họ, đúng với mọi kiểu phụ thuộc
   giữa các phép so (các nhóm "phần còn lại" chồng lên nhau). **Họ = mọi phép so có p xác định cùng hiện trên 1 trang,
-  kể cả topic n < 5** (Topics: 9 topic × 3 chỉ số = 27; landing dùng đúng p Holm của họ 27). Chỉ được khẳng định khi
-  p Holm < 0.05 **và** kết luận qua luật bền qua các cách chia cụm (ADR-0024; luật chốt trước ở ADR-0036, áp vào sản
-  phẩm sau khi RQ-01 chạy — tới lúc đó chưa có câu khẳng định nào); CI ghi "unadjusted".
+  kể cả topic n < 5** (Topics: số topic × 3 chỉ số, API trả `holm_family_size`; landing dùng đúng p Holm của cùng họ).
+  Chỉ được khẳng định khi p Holm < 0.05 **và** kết luận qua luật bền qua các cách chia cụm (ADR-0024; luật chốt trước ở
+  ADR-0036). RQ-01 đã áp luật một lần, trên cách chia ngày 2026-11-04: 0 kết luận qua; luật chưa áp cho cách chia hằng
+  ngày (ADR sau RQ) — chưa có câu khẳng định nào; CI ghi "unadjusted".
 - `insufficient_data` dùng LẠI `MIN_N_PER_BUCKET` của `engagement.py` (1 nguồn sự thật "mẫu quá nhỏ để diễn giải").
   Đây là tầng 5 "Narrative Layering Principle".
 
@@ -320,6 +322,9 @@ def assign_reach_tiers(views_in_post_order, ages_days, maturity) -> ReachTiers:
 
 ### Velocity & Momentum (cần `insights_snapshots`, KHÔNG dùng lifetime metric đơn lẻ)
 
+**Hàm có, chưa nối vào sản phẩm** — `src/analysis/velocity.py` có `view_velocity` / `amplification_velocity` /
+`window_velocity` kèm test, nhưng chưa endpoint hay job nào gọi; dashboard ghi "deferred" (giới hạn lấy mẫu bên dưới).
+
 ```python
 def view_velocity(t1: InsightSnapshot, t2: InsightSnapshot) -> float:
     """(views_t2 - views_t1) / (t2 - t1, giờ)."""
@@ -343,6 +348,8 @@ def window_velocity(snapshots: list[InsightSnapshot]) -> float:
 
 ### Longevity
 
+**Spec, chưa implement** — chưa có hàm `late_engagement_share` trong code; dashboard ghi "deferred".
+
 ```python
 def late_engagement_share(snap_24h: InsightSnapshot, snap_72h: InsightSnapshot) -> float:
     """(Interactions_72h - Interactions_24h) / Interactions_72h,
@@ -351,7 +358,7 @@ def late_engagement_share(snap_24h: InsightSnapshot, snap_72h: InsightSnapshot) 
     có thể sống tới 3 ngày."""
 ```
 
-Chỉ tính được cho post **có snapshot ở mốc 24h và 72h sau khi đăng** — post đăng trước khi job snapshot 4h chạy (2026-08-31) có snapshot nhưng không có 2 mốc này, nên không tính được; chỉ áp dụng post đăng từ ngày đó.
+Khi implement, chỉ tính được cho post **có snapshot ở mốc 24h và 72h sau khi đăng** — post đăng trước khi job snapshot 4h chạy (2026-08-31) có snapshot nhưng không có 2 mốc này, nên không tính được; chỉ áp dụng post đăng từ ngày đó.
 
 ### Freshness (tách hẳn khỏi share rate)
 
@@ -390,6 +397,9 @@ Tính trực tiếp trên graph đã có sẵn trong `posts` (`is_reply`/`replie
 
 ### Topic Affinity (đổi tên từ `topic_trend_score` — không đo được "đang trend trên Threads" với Standard Access + ~2 post/ngày)
 
+**Spec, chưa implement** — chưa có hàm `topic_affinity_score` trong code (`src/analysis/topic_affinity.py` chỉ chứa phần
+reply-strategy ở mục dưới).
+
 ```python
 def topic_affinity_score(topic_id: str, window_days: int) -> float:
     """Median share rate/engagement CỦA CHÍNH KÊNH cho topic này trong window_days,
@@ -415,6 +425,8 @@ def compare_with_without_author_reply(
 **Correlation, not causation — PHẢI đọc trước khi diễn giải**: dù kết quả có ý nghĩa thống kê, KHÔNG kết luận "tác giả reply nhiều hơn LÀM cho bài lan rộng hơn". Confound đã biết: chiều nhân quả nhiều khả năng ngược lại — bài đang lên top khiến tác giả chủ động reply nhiều hơn để tận dụng đà, không phải reply là nguyên nhân. Kết quả chỉ có giá trị mô tả tương quan quan sát được, dùng để hình thành giả thuyết, không dùng để khẳng định 1 chiến lược content.
 
 ### Timing Fit
+
+**Spec, chưa implement** — chưa có hàm `audience_activity_profile` trong code.
 
 ```python
 def audience_activity_profile() -> dict[int, float]:

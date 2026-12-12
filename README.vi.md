@@ -105,7 +105,7 @@ phải cảm tính.
 
 | Tầng | Trạng thái | Làm gì |
 |---|---|---|
-| **Statistics layer** | Đã có | 6 index tách biệt — popularity, engagement, share rate, conversation, velocity, longevity — không bao giờ gộp lại thành 1 điểm số duy nhất. Mỗi nhóm bài (1 topic, 1 khung giờ, 1 cửa sổ thời gian) hiện median, IQR (khoảng tứ phân vị: khoảng giá trị chứa 50% bài ở giữa) và số bài (n), kèm cờ khi n quá nhỏ để diễn giải. Tầng reach (qua API) đo so với mức gần đây của kênh (median của tối đa 20 bài trước), không theo 1 ngưỡng cố định tùy tiện. So sánh nhóm dùng kiểm định Brunner-Munzel hoán vị (kiểm định theo thứ hạng, không giả định 2 nhóm phân tán như nhau) và báo Cliff's delta, P(A > B) − P(A < B), kèm khoảng tin cậy 95%; p được hiệu chỉnh Holm trên từng họ phép so (với topic: mọi topic × engagement, share rate và conversation), khoảng tin cậy thì không. Job hằng ngày so mỗi topic với phần còn lại của kênh sau mỗi lần gom cụm; trang landing hiện kết quả engagement, còn trang Topics hiện mọi phép so kèm effect size, khoảng tin cậy và p đã hiệu chỉnh, cùng bảng định nghĩa mọi thuật ngữ trang dùng. Bảng top bài chỉ xếp bài có views ít nhất bằng phân vị 25% của kênh, vì tỉ lệ đo trên ít views dao động quá mạnh để so. |
+| **Statistics layer** | Đã có | 6 index được đặc tả và tách biệt, không bao giờ gộp lại thành 1 điểm số duy nhất. 4 index đã có: popularity, engagement, share rate và conversation. Velocity có hàm tính điểm kèm test nhưng chưa endpoint hay trang nào dùng; longevity mới chỉ có đặc tả. Longevity cần số liệu đọc đúng lúc 24h và 72h sau khi đăng, velocity cần các lần đọc sát nhau; số liệu chỉ được đọc lại khi laptop thu thập đang thức, nên khoảng trống qua đêm chưa cho phép cả hai. Mỗi nhóm bài (1 topic, 1 khung giờ, 1 cửa sổ thời gian) hiện median, IQR (khoảng tứ phân vị: khoảng giá trị chứa 50% bài ở giữa) và số bài (n), kèm cờ khi n quá nhỏ để diễn giải. Tầng reach (qua API) đo so với mức gần đây của kênh (median của tối đa 20 bài trước), không theo 1 ngưỡng cố định tùy tiện. So sánh nhóm dùng kiểm định Brunner-Munzel hoán vị (kiểm định theo thứ hạng, không giả định 2 nhóm phân tán như nhau) và báo Cliff's delta, P(A > B) − P(A < B), kèm khoảng tin cậy 95%; p được hiệu chỉnh Holm trên từng họ phép so (với topic: mọi topic × engagement, share rate và conversation), khoảng tin cậy thì không. Job hằng ngày so mỗi topic với phần còn lại của kênh sau mỗi lần gom cụm; trang landing hiện kết quả engagement, còn trang Topics hiện mọi phép so kèm effect size, khoảng tin cậy và p đã hiệu chỉnh, cùng bảng định nghĩa mọi thuật ngữ trang dùng. Bảng top bài chỉ xếp bài có views ít nhất bằng phân vị 25% của kênh, vì tỉ lệ đo trên ít views dao động quá mạnh để so. |
 | **NLP layer** | Đã có | Embedding đa ngôn ngữ (content trộn tự nhiên VI/FR/EN nên không dùng tokenizer riêng cho 1 ngôn ngữ trước khi embed; từ khoá topic dùng bộ tách từ tiếng Việt) đưa vào UMAP + HDBSCAN để tự động khám phá chủ đề (unsupervised), sau đó Claude gán tên tiếng Anh cho từng cluster tìm được. Code-Mixing Index — một điểm số liên tục, không phải cờ boolean — đo mức độ 1 bài thực sự chuyển đổi ngôn ngữ. |
 | **Knowledge base** | Tiếp theo | Bài đăng của kênh và câu trả lời của tác giả cho câu hỏi của follower, biến thành cơ sở tri thức tra cứu được: tìm kiếm hybrid (từ khoá BM25 + ngữ nghĩa) kèm reranker, được đo trên câu hỏi thật của follower (recall@k, MRR, nDCG) trước khi xây bất cứ thứ gì — như trợ lý hỏi đáp — lên trên. Một demo đóng băng của các bước truy xuất này đã chạy thật ở tab RAG pipeline; demo chỉ xếp hạng đoạn nguồn, không viết câu trả lời, và không phải knowledge base. |
 
@@ -122,7 +122,7 @@ Liệt kê đúng trạng thái thật của code hiện tại — không hứa 
 | AI / LLM | Claude API (`claude-sonnet-5-5`, gán tên cluster; `claude-haiku-5-5` cho demo RAG, tính sẵn: bản dịch tiếng Anh của mọi đoạn, câu ngữ cảnh cho mọi đoạn không phải cả content unit (BM25 tìm kèm được), điểm liên quan 0–3 cho mọi cặp câu hỏi–đoạn, và các câu hỏi viết lại mà trang có thể tìm thay câu hỏi gốc) | Đã có |
 | Dashboard | Next.js 16 + Tailwind v4, chart HTML/CSS tự dựng (SVG cho biểu đồ views theo ngày) + Plotly (bản đồ topic 3D) | Đã có |
 | Database | SQLite — 1 file, 1 tiến trình ghi; knowledge base cũng sẽ nằm trong đó | Đã có |
-| Metric scoring | Kiến trúc 6 index (popularity/engagement/share rate/conversation/velocity/longevity) | Đã có |
+| Metric scoring | Kiến trúc 6 index: popularity/engagement/share rate/conversation đã có; velocity/longevity chưa có | Đã có (4 / 6) |
 | Language ID | lingua-py + Code-Mixing Index | Đã có |
 | NLP feature extraction | sentence-transformers, đa ngôn ngữ (bge-m3 / multilingual-e5-large) | Đã có |
 | Topic discovery | UMAP + HDBSCAN (clustering không giám sát) | Đã có |
@@ -139,7 +139,7 @@ threads-ai-content/
 │   ├── api/            Client Threads Graph API (auth, pagination, caching) — đã có
 │   ├── models/          Domain model ContentUnit / InsightSnapshot — đã có
 │   ├── processing/       Ghép lại thread (root + chuỗi self-reply), làm sạch text — đã có
-│   ├── analysis/         Metric 6-index + thống kê theo cửa sổ thời gian (median/IQR/n) — đã có
+│   ├── analysis/         Metric (4 / 6 index đã có) + thống kê theo cửa sổ thời gian (median/IQR/n) — đã có
 │   ├── nlp/              Language ID, embedding đa ngôn ngữ, clustering UMAP+HDBSCAN — đã có
 │   ├── db/                Schema SQLite (posts, content_units, insights_snapshots, topics, embeddings, cluster_runs) — đã có
 │   ├── pipeline/           Ingest, cron snapshot 4h, cầu nối clustering Windows↔WSL2 — đã có
@@ -227,7 +227,7 @@ review và test; tác giả ra mọi quyết định. Mọi thay đổi qua đú
 
 ## Trạng thái dự án
 
-**Đã có:** client Threads API, pipeline NLP khám phá chủ đề, kiến trúc metric 6-index, thống kê
+**Đã có:** client Threads API, pipeline NLP khám phá chủ đề, 4 / 6 index metric, thống kê
 theo cửa sổ thời gian, dashboard 4 tab (Overview, Analytics, Topic Explorer, và RAG pipeline — bản đầu
 của demo truy xuất, chỉ xếp hạng đoạn nguồn, không viết câu trả lời) cộng landing page này —
 tất cả chạy thật trên data production (toàn bộ test pass, ruff + mypy strict sạch).
