@@ -102,7 +102,7 @@ Three layers, built in that order — each grounded in cited methodology, not in
 
 | Layer | Status | What it does |
 |---|---|---|
-| **Statistics layer** | Live | Six intrinsic indices kept separate — popularity, engagement, share rate, conversation, velocity, longevity — never blended into one score. Every group of posts (a topic, an hour, a time window) shows its median, its IQR (interquartile range: the range the middle 50% of posts fall in) and its number of posts (n), flagged when n is too small to interpret. Reach tiers (via the API) are measured against the channel's recent level (median of up to 20 prior posts), not an arbitrary fixed threshold. Group comparisons use a Brunner-Munzel permutation test (a rank test that does not assume both groups are equally spread) and report Cliff's delta, P(A > B) − P(A < B), with a 95% confidence interval; p-values are Holm-corrected across each family of comparisons (for topics: every topic × engagement, share rate and conversation), the intervals are not. Each topic is compared with the rest of the channel by the daily job after every clustering run; the landing page shows the engagement results, and the Topics page shows every test with its effect size, interval and corrected p, plus a glossary of every term it uses. Top-post tables rank only posts with at least the channel's 25th-percentile views, because a rate measured on few views swings too much to compare. |
+| **Statistics layer** | Live | Six intrinsic indices are specified and kept separate, never blended into one score. Four are live: popularity, engagement, share rate and conversation. Velocity has tested scoring functions that no endpoint or page uses yet; longevity is specified only. Longevity needs readings exactly 24 h and 72 h after posting, and velocity needs readings close together; metrics are re-read only while the collecting laptop is awake, so overnight gaps allow neither yet. Every group of posts (a topic, an hour, a time window) shows its median, its IQR (interquartile range: the range the middle 50% of posts fall in) and its number of posts (n), flagged when n is too small to interpret. Reach tiers (via the API) are measured against the channel's recent level (median of up to 20 prior posts), not an arbitrary fixed threshold. Group comparisons use a Brunner-Munzel permutation test (a rank test that does not assume both groups are equally spread) and report Cliff's delta, P(A > B) − P(A < B), with a 95% confidence interval; p-values are Holm-corrected across each family of comparisons (for topics: every topic × engagement, share rate and conversation), the intervals are not. Each topic is compared with the rest of the channel by the daily job after every clustering run; the landing page shows the engagement results, and the Topics page shows every test with its effect size, interval and corrected p, plus a glossary of every term it uses. Top-post tables rank only posts with at least the channel's 25th-percentile views, because a rate measured on few views swings too much to compare. |
 | **NLP layer** | Live | Multilingual sentence embeddings (content mixes Vietnamese, French and English naturally, so no per-language tokenizer before embedding; topic keywords use a Vietnamese word segmenter) feed UMAP + HDBSCAN for unsupervised topic discovery, then Claude labels each discovered cluster in English. A Code-Mixing Index — a continuous score, not a boolean flag — measures how much a post actually switches languages. |
 | **Knowledge base** | Next | The channel's own posts and the author's answers to follower questions, turned into a searchable knowledge base: hybrid keyword (BM25) + semantic retrieval with a reranker, evaluated against real follower questions (recall@k, MRR, nDCG) before anything — such as a Q&A assistant — is built on top of it. A frozen demo of these retrieval steps is already live as the RAG pipeline tab; it ranks source passages, writes no answer, and is not the knowledge base. |
 
@@ -119,7 +119,7 @@ Shown as it actually stands today — nothing implied that isn't built yet.
 | AI / LLM | Claude API (`claude-sonnet-5-5`, cluster labeling; `claude-haiku-5-5` for the RAG demo, precomputed: an English translation of every passage, a context sentence for every passage that is not a whole content unit (BM25 can search with it), a 0–3 relevance score for every question–passage pair, and the question rewrites the page can search instead of the question) | Live |
 | Dashboard | Next.js 16 + Tailwind v4, hand-built HTML/CSS charts (SVG for the daily-views chart) + Plotly (3D topic map) | Live |
 | Database | SQLite — one file, one writer; the knowledge base will live in it too | Live |
-| Metric scoring | 6-index architecture (popularity/engagement/share rate/conversation/velocity/longevity) | Live |
+| Metric scoring | 6-index architecture: popularity/engagement/share rate/conversation live; velocity/longevity not live yet | Live (4 of 6) |
 | Language ID | lingua-py + Code-Mixing Index | Live |
 | NLP feature extraction | sentence-transformers, multilingual (bge-m3 / multilingual-e5-large) | Live |
 | Topic discovery | UMAP + HDBSCAN (unsupervised clustering) | Live |
@@ -136,7 +136,7 @@ threads-ai-content/
 │   ├── api/            Threads Graph API client (auth, pagination, caching) — live
 │   ├── models/          ContentUnit / InsightSnapshot domain models — live
 │   ├── processing/       thread reconstruction (root + self-reply chains), text cleaning — live
-│   ├── analysis/         6-index metric scoring + windowed statistics (median/IQR/n) — live
+│   ├── analysis/         metric scoring (4 of 6 indices live) + windowed statistics (median/IQR/n) — live
 │   ├── nlp/              language ID, multilingual embeddings, UMAP+HDBSCAN clustering — live
 │   ├── db/                SQLite schema (posts, content_units, insights_snapshots, topics, embeddings, cluster_runs) — live
 │   ├── pipeline/           ingest, 4h snapshot cron, Windows↔WSL2 clustering bridge — live
@@ -225,7 +225,7 @@ makes every decision. Every change passes the same gates a team would set.
 
 ## Project status
 
-**Live:** Threads API client, NLP topic-discovery pipeline, 6-index metric architecture, windowed
+**Live:** Threads API client, NLP topic-discovery pipeline, 4 of the 6 metric indices, windowed
 statistics, and a four-tab dashboard (Overview, Analytics, Topic Explorer, and RAG pipeline — a
 first version of a retrieval demo that ranks source passages and writes no answer) plus this
 landing page, all running against real production data (full test suite passing, ruff + mypy

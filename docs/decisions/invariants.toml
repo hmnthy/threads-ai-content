@@ -1212,7 +1212,7 @@ mockups = true
 # với seed khác chưa làm → "fixed in advance … have not been done yet" (Thy duyệt 2026-11-04). Chỉ bắt đúng 4 câu cũ
 pattern = '(?i)no stability rule is set yet|that rule is not set yet|the rule will come from \**re-clustering|that measurement will set the rule'
 why = "Từ ADR-0036: luật bền đã chốt trước; điều chưa có là các lần gom cụm lại với seed khác (RQ-01), không phải luật"
-fix = "Ghi 'That rule is fixed in advance, but the reruns with other seeds that apply it have not been done yet' (UI-0036-rule-set-not-run)"
+fix = "Ghi luật 'fixed in advance' + đã áp một lần trên cách chia 2026-11-04, chưa áp cho topic hiện tại — chữ đã duyệt ở UI-0036-rule-set-not-run"
 paths = ["docs/**", "src/**", "README*.md"]
 allow = ["docs/decisions/**", "docs/design/ui-contract-audit.md"]
 

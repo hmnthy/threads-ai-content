@@ -340,7 +340,7 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
           "Names are written by Claude and **can be wrong at the edges** of a topic.",
           "A topic is renamed only when it is new, was split or merged, has drifted away from its original content, or was named with an older version of the naming prompt or model.",
           "UMAP keeps neighbours, not global distances, so far-apart topics are not necessarily more different.",
-          "Another UMAP seed can draw the topics differently; measuring that is planned, and the reruns have not been done yet (see the stability block below).",
+          "Another UMAP seed can draw the topics differently. This was measured once, not on the current topics (see the stability block below).",
         ]}
         more={
           <>
@@ -684,14 +684,15 @@ export function StabilityPanel({ data }: { data: LandingData }) {
       purpose="Shows how much the topics changed since the previous run and how well separated they are, which limits how far any result above can be trusted."
     >
       <AnswerRow
-        answer="Stability across random seeds is not measured yet, so a topic that stands out on this page is at most a lead, not a finding."
+        answer="A topic that stands out on this page is at most a lead, not a finding: the current topics have not been rerun with other random seeds. The one check so far, on the topics of Nov 4, 2026, produced no finding."
         points={[
           "New content units can **re-draw the topic boundaries** every day.",
           "Test results have appeared and disappeared as the boundaries moved.",
           history && history.clusterings_compared > 0
             ? `Since ${history.since ? parisDate(history.since) : "the first test"}, the tests have run on ${history.clusterings_compared} different ${history.clusterings_compared === 1 ? "clustering" : "clusterings"} of the content units (daily runs that gave exactly the same grouping count once).`
             : null,
-          "The rule a lead must pass is **fixed in advance**: it must hold on reruns with other random seeds and a few content units left out. Those reruns have not been done yet.",
+          "The rule a lead must pass is **fixed in advance**: it must stand out again, in the same direction, in at least 75 of 100 reruns with other random seeds and 3% of content units left out at random.",
+          "On the topics of Nov 4, 2026, no topic stood out to begin with. Across the reruns, the most often any topic stood out the same way (same rate, same direction) was 9 of 100, far below 75.",
         ]}
         keyNumbers={
           run
@@ -776,12 +777,13 @@ export function StabilityPanel({ data }: { data: LandingData }) {
               <dd className="m-0 text-right md:text-left">
                 {/* Nền xám: chữ text-secondary, không muted (muted chỉ đạt 4.34:1 trên nền này) */}
                 <span className="rounded-full border border-border-hairline bg-bg-surface px-2.5 py-[3px] text-[12px] font-medium leading-[1.5] text-text-secondary">
-                  not measured yet
+                  not on this run
                 </span>
               </dd>
               <dd className="col-span-2 m-0 text-[13px] leading-[1.55] text-text-secondary md:col-span-1">
                 Re-clustering the content units with other seeds, a few left out each time, measures how much the topics depend on chance and on small changes in the data.
                 A result becomes a finding only if it passes a <TermLink term="lead">rule fixed in advance</TermLink> on those reruns.
+                The reruns were done once, on the topics of Nov 4, 2026, not on this run.
               </dd>
             </div>
           </dl>
@@ -808,7 +810,7 @@ export function StabilityPanel({ data }: { data: LandingData }) {
         limits={[
           "Every daily run uses the same UMAP seed, so a run on unchanged content units repeats the previous one exactly: an ARI of 1.00 then shows **reproducibility, not stability**.",
           "ARI only covers content units present in both runs, so a run that adds new content units can still score 1.00 on the old ones.",
-          "Comparing with the previous run mixes two changes: new content units, and the re-drawing they cause. The planned reruns separate them: some keep the same content units with other seeds (chance alone), others also leave 3% out at random (small changes in the data). They have not been done yet.",
+          "Comparing with the previous run mixes two changes: new content units, and the re-drawing they cause. Reruns separate them: some keep the same content units with other seeds (chance alone), others also leave 3% out at random (small changes in the data). They were run once, not on the current topics.",
           "DBCV is computed on the compressed UMAP numbers, not on the full embeddings.",
         ]}
         more={

@@ -1534,3 +1534,33 @@ sang cột bị khuất ở 375px; "found" → "in the first 10" (hạng 11 khô
 
 **Commit 3 — ảnh README + status**: chụp lại `docs/screenshots/landing.png` và `docs/screenshots/rag-pipeline.png`
 (`npm run screenshots -- landing rag-pipeline`, đã mở xem); chữ README ×3 không đổi.
+
+### Sau `ml-review`: các lần gom cụm lại đã chạy một lần (RQ-01) — PR A (Thy duyệt chữ 2026-12-12)
+
+Lý do: RQ-01 đã chạy 2026-11-04 nhưng 8 câu ở `/topics` + landing vẫn nói "have not been done yet" / "not measured yet".
+Không ghi ADR (Thy chọn): chỉ báo lại sự thật lịch sử, chưa áp luật cho cách chia hằng ngày (ADR sau RQ-01).
+`copy-reviewer` 1 lượt trên bản nháp (3 lỗi chặn: luật mô tả thiếu "tìm lại + ▲/▼", "in more than 9" bắt đảo nghĩa,
+hợp đồng UI-0036 còn chữ cũ — đã sửa). Thy chọn không thêm số "4 / 11 topic tìm lại ≥ 75 / 100" (để ADR sau RQ-01).
+
+- Limits khối 01 `/topics`: "Another UMAP seed can draw the topics differently. This was measured once, not on the current
+  topics (see the stability block below)."
+- Khối Stability, câu trả lời: "A topic that stands out on this page is at most a lead, not a finding: the current topics
+  have not been rerun with other random seeds. The one check so far, on the topics of Nov 4, 2026, produced no finding."
+- Khối Stability, 2 gạch đầu dòng (thay 1): "The rule a lead must pass is **fixed in advance**: it must stand out again, in
+  the same direction, in at least 75 of 100 reruns with other random seeds and 3% of content units left out at random." ·
+  "On the topics of Nov 4, 2026, no topic stood out to begin with. Across the reruns, the most often any topic stood out
+  the same way (same rate, same direction) was 9 of 100, far below 75."
+- Hàng "Stability across random seeds": nhãn tròn "not measured yet" → "not on this run"; câu dưới thêm "The reruns were
+  done once, on the topics of Nov 4, 2026, not on this run."
+- Khối Stability, Limits: "…The planned reruns separate them: … They have not been done yet." → "…Reruns separate them:
+  … They were run once, not on the current topics." (khung xem trước Thy duyệt lược phần giữa; chữ "planned" bỏ theo bản
+  nháp đã qua `copy-reviewer`, báo Thy sau khi áp)
+- Landing panel Proof, Limits: "A result becomes a finding only after it passes **a stability rule across random seeds**,
+  fixed in advance. The rule was applied once, to the topics of Nov 4, 2026: no topic stood out that day, so none passed.
+  It has not been applied to the current topics."
+- Bảng công thức, "Random seed" (đuôi): "Another UMAP seed can draw the topics differently. How much they change
+  (stability across seeds) was measured once, on the topics of Nov 4, 2026, not on the current ones."
+- Bảng công thức, "Lead vs finding" (đuôi): "The rule was applied once, to the topics of Nov 4, 2026: that day no result was
+  a lead, so none passed. The current topics have not been rerun, so a result here is at most a lead."
+- README ×3 (cùng PR): velocity / longevity không còn ghi "Live" — "Four are live: popularity, engagement, share rate and
+  conversation. Velocity has tested scoring functions that no endpoint or page uses yet; longevity is specified only."
