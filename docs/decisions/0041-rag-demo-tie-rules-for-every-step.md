@@ -1,6 +1,7 @@
 # ADR-0041: Luật xếp hạng cho mọi bước của demo RAG
 
-- **Trạng thái**: Accepted
+- **Trạng thái**: Accepted — đoạn "So A/B" của mục "Hạng của đáp án" bổ sung bởi ADR-0042: thêm luật hai bên khác
+  cách chia → "no clear winner", đặt ngay trước luật so khoảng hạng (chuỗi thành 6 luật)
 - **Ngày**: 2026-11-09 (quyết định cuối về expand 2026-11-10)
 - **Người quyết**: Thy — chốt qua 5 lượt câu hỏi 2026-11-09 (luật hoà; thứ tự bước, top-N, nhãn Haiku, hạng trung bình
   vào RRF; rồi sau mỗi vòng code-reviewer chỉ ra chỗ đặc tả còn hở, Thy chọn chốt hết ngay thay vì để PR engine: MMR,

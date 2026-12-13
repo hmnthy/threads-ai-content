@@ -1,5 +1,5 @@
-// Hạng của đáp án và so A/B của demo RAG (ADR-0041 mục "Hạng của đáp án").
-import type { Question } from "./demoFile.ts";
+// Hạng của đáp án và so A/B của demo RAG (ADR-0041 mục "Hạng của đáp án", luật A/B bổ sung bởi ADR-0042).
+import type { Question, Way } from "./demoFile.ts";
 import { REMOVING_STEPS } from "./pipeline.ts";
 import type { PipelineResult, RemovingStep } from "./pipeline.ts";
 import { groupsOf, overlaps } from "./rank.ts";
@@ -106,21 +106,23 @@ export function goldAnswer(question: Question, result: PipelineResult): GoldAnsw
   return { main, units, bm25Only };
 }
 
-export type Side = { answer: GoldAnswer | null; plan: RetrievalPlan };
+// `way` = cách chia của bên đó: hạng đếm trên danh sách chunk của cách chia này (ADR-0042)
+export type Side = { answer: GoldAnswer | null; plan: RetrievalPlan; way: Way };
 export type Verdict =
   | { kind: "no-verdict" } // câu không có đáp án (câu 10, câu tự gõ)
   | {
       kind: "no-clear-winner";
-      reason: "in-progress" | "bm25-only" | "unranked" | "overlap";
+      reason: NoWinnerReason;
       bm25OnlySide: "A" | "B" | null; // điều 3: bên "used BM25 only"
     }
   | { kind: "winner"; side: "A" | "B"; reason: "only-ranked" | "lower-rank" };
+type NoWinnerReason = "in-progress" | "bm25-only" | "unranked" | "different-chunking" | "overlap";
 
-function noWinner(reason: "in-progress" | "bm25-only" | "unranked" | "overlap", side: "A" | "B" | null = null): Verdict {
+function noWinner(reason: NoWinnerReason, side: "A" | "B" | null = null): Verdict {
   return { kind: "no-clear-winner", reason, bm25OnlySide: side };
 }
 
-// So A/B trên cùng một câu hỏi theo 5 điều của ADR-0041, xét theo thứ tự, dừng ở điều đầu tiên áp được.
+// So A/B trên cùng một câu hỏi theo 6 điều của ADR-0041 + ADR-0042, xét theo thứ tự, dừng ở điều đầu tiên áp được.
 // Điều 3 ("hybrid rơi về BM25") xét theo cấu hình (`plan`), không theo việc dense có thật sự ra danh
 // sách (Luật chung 8).
 export function compareAB(a: Side, b: Side): Verdict {
@@ -133,6 +135,9 @@ export function compareAB(a: Side, b: Side): Verdict {
   if (ma.kind !== "rank" && mb.kind !== "rank") return noWinner("unranked");
   if (ma.kind !== "rank") return { kind: "winner", side: "B", reason: "only-ranked" };
   if (mb.kind !== "rank") return { kind: "winner", side: "A", reason: "only-ranked" };
+  // Điều 5 (ADR-0042): khác cách chia → hạng đếm theo đơn vị khác nhau (19 bài nguyên tới 102 đoạn), không so được.
+  // Đứng sau điều 4: tìm thấy hay không không phụ thuộc đơn vị đếm
+  if (a.way !== b.way) return noWinner("different-chunking");
   if (overlaps([ma.from, ma.to], [mb.from, mb.to])) return noWinner("overlap");
   return { kind: "winner", side: ma.to < mb.from ? "A" : "B", reason: "lower-rank" };
 }

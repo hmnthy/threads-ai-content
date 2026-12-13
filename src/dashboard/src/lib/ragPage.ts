@@ -33,8 +33,10 @@ export const RAG_SECTIONS = [
   // danh sách cuối. Mã "passages" giữ nguyên (neo #passages đã có ngoài trang)
   ["passages", "07", "Retrieval"],
   ["post", "08", "Post-retrieval"],
-  ["about", "09", "About this demo"],
-  ["terms", "10", "Terms"],
+  // RAG PR 4b commit 3 (bản phác Thy duyệt 2026-12-12): khối A/B sau Post-retrieval — so 2 bộ lựa chọn trên cùng câu hỏi
+  ["compare", "09", "Compare A/B"],
+  ["about", "10", "About this demo"],
+  ["terms", "11", "Terms"],
 ] as const;
 
 // Bản đồ pipeline: các bước theo đúng số + tên của repo mẫu (README vietnh1009/RAG-pipeline-visualizer, đọc

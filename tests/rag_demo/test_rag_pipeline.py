@@ -651,13 +651,19 @@ def test_closed_formula_matches_exhaustive_reordering_on_random_lists(tmp_path: 
 # --- So A/B ---
 
 
-def side(main: dict[str, Any] | None, status: str = "ok", dense: str = "run") -> dict[str, Any]:
+def side(
+    main: dict[str, Any] | None,
+    status: str = "ok",
+    dense: str = "run",
+    way: str = "recursive_500",
+) -> dict[str, Any]:
     answer = (
         None if main is None else {"main": main, "units": {}, "bm25Only": status == "bm25-only"}
     )
     return {
         "answer": answer,
         "plan": {"bm25": True, "dense": dense, "fuse": dense == "run", "status": status},
+        "way": way,
     }
 
 
@@ -693,6 +699,24 @@ AB = [
     (side(rank(2)), side(rank(2)), ("overlap", None)),
     (side(rank(3, 4)), side(rank(5)), ("A", "lower-rank")),
     (side(rank(6)), side(rank(2, 5)), ("B", "lower-rank")),
+    # ADR-0042 điều 5: khác cách chia → hạng không cùng đơn vị đếm, không phán theo hạng
+    (side(rank(1), way="whole"), side(rank(9)), ("different-chunking", None)),
+    (side(rank(9)), side(rank(1), way="semantic"), ("different-chunking", None)),
+    # điều 5 đứng trước điều 6: khoảng chồng nhau mà khác cách chia vẫn báo lý do cách chia
+    (side(rank(2), way="fixed_300"), side(rank(2), way="semantic"), ("different-chunking", None)),
+    # điều 4 đứng trước điều 5: tìm thấy / không tìm thấy không phụ thuộc đơn vị đếm
+    (side(rank(9), way="whole"), side(NOT_FOUND), ("A", "only-ranked")),
+    (side(FILTERED, way="post"), side(rank(30)), ("B", "only-ranked")),
+    (side(NOT_FOUND, way="whole"), side(FILTERED), ("unranked", None)),
+    # điều 2, 3 đứng trước điều 5
+    (
+        side(WAITING, "in-progress", "pending", way="whole"),
+        side(rank(1)),
+        ("in-progress", None),
+    ),
+    (side(rank(1), "bm25-only", "pending", way="whole"), side(rank(5)), ("bm25-only", "A")),
+    # cùng cách chia (không phải mặc định) → so khoảng như cũ
+    (side(rank(1), way="whole"), side(rank(5), way="whole"), ("A", "lower-rank")),
 ]
 
 

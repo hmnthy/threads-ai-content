@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:788#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:790#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1564,3 +1564,69 @@ hợp đồng UI-0036 còn chữ cũ — đã sửa). Thy chọn không thêm s�
   a lead, so none passed. The current topics have not been rerun, so a result here is at most a lead."
 - README ×3 (cùng PR): velocity / longevity không còn ghi "Live" — "Four are live: popularity, engagement, share rate and
   conversation. Velocity has tested scoring functions that no endpoint or page uses yet; longevity is specified only."
+
+### `/rag-pipeline` PR 4b — So A/B (thẻ Thy duyệt 2026-12-12)
+
+Phạm vi + 2 lựa chọn của Thy (khác cách chia → không phán; giữ A bằng nút): `docs/status.md` mục Next 0a, ADR-0042.
+Khối mới là khối 09; About this demo → 10, Terms → 11. Các mục cũ ở trên ghi "khối 09" / "khối 10" theo số lúc đó
+(About / Terms) — giữ nguyên vì là lịch sử.
+
+**Commit 2 (`24d4b46`) — ADR-0042 + luật 5 của `compareAB`.** Review: consistency-auditor 1 chặn (bảng
+`docs/decisions/README.md` thiếu ô Ngày, đã sửa), code-reviewer 0 chặn. NIT: comment `overlaps` trong `rank.ts` còn ghi
+"A/B bước 5" (nay là luật 6); luật `[[forbid]]` `ADR0042-five-ab-rules` có 2 nhánh ("A/B 5 bước" / "đủ 5 bước A/B")
+chưa có ca khớp; thân ADR-0041 (dòng ~259) "bước 4–5" — chấp nhận, ADR đã chốt không sửa.
+
+**Commit 3 (`d6f9e74`) — khối 09 "Compare two settings (A/B)"** (bản phác Thy duyệt 2026-12-12, chỉ component có sẵn):
+nút "Keep current settings as A" / "Clear A" (`ActionButton`); A = mọi lựa chọn trừ câu hỏi (đổi câu hỏi → A chạy lại
+trên câu mới), B = trang như hiện tại; phán quyết trong `AnswerRow` trải đủ bề rộng; bảng A | B (`DataTable`, tách ra
+`RagDataTable.tsx`) chỉ hiện dòng cài đặt khác nhau + cách chia luôn hiện + hạng đáp án, số đoạn trước top-K, đoạn đầu;
+Method 8 bước (giữ A, thứ được so, 6 luật theo đúng thứ tự `compareAB`) + Limits 5 gạch; thuật ngữ "A/B comparison, no clear winner".
+
+**Chữ Thy duyệt 2026-12-13** (popup, cả 4 theo lời khuyên):
+1. Khác cách chia: "No clear winner: A and B use different chunking methods (65 passages against 19), so a rank does not
+   mean the same on both sides. Each side’s rank is in the table." Thay câu nháp ADR-0042 ("cut the posts differently,
+   so their ranks count different units"): "units" lẫn với "content unit", "No chunking" không cắt gì; số đoạn đọc từ
+   file cho người đọc thấy vì sao hai hạng không so được.
+2. "used BM25 only" (khớp chữ của hợp đồng UI-0038), không "ranked by BM25 only".
+3. Dòng Context giữ lại, ô ghi "not used with No chunking": bảng không giấu một cài đặt người đọc vừa đổi, và nói luôn vì
+   sao nó không tác động.
+4. Hoà / khoảng hạng chồng nhau có chữ "rank" + hạng chung: "No clear winner: both sides rank the correct answer at rank
+   1, a tie." · "…A ranks the correct answer at rank 3–4 and B at rank 4–5, so both could be at rank 4." · "B wins: it
+   ranks the correct answer at rank 1, higher than A’s rank 6–7." Số trần "3–4" không nói là hạng; hạng chung cho thấy
+   vì sao không bên nào thắng.
+
+**Số đo trong Limits (Expand so với No rewrite)** — đo 2026-12-13 trên `demo.json` sha256 `2b7c46f4e064`, script
+`data/rag_demo/measure/expand_ab.mjs` ở thư mục chính (gitignored; tham số: URL thư mục `ragDemo/` + đường dẫn
+`demo.json`): 63 ca, Expand thắng 12 (cả 7 ca của Q6), No rewrite thắng 7 (5 ca của Q1), 44 không phân thắng
+thua. Số tĩnh — đổi file demo thì đo lại.
+
+**Review commit 3.** Vòng 1: 3 chặn, đã sửa — (1) thuật ngữ A/B chỉ kể 3 / 5 lý do "no clear winner" (code + ux); (2)
+câu khoảng chồng "either side could be higher" sai khi hai khoảng chỉ chung một đầu (copy); (3) câu BM25 only chỉ nêu 1
+trong 2 nguyên nhân + chữ "also" (copy). Vòng 2 (agent mới): 0 chặn, `ux-shots` PASS. Vòng 3 (sau chữ Thy duyệt): code /
+copy 0 chặn, ux PASS, 0 vi phạm máy đo.
+
+**NIT commit 3 (không sửa trong PR này; Thy xem, sửa ở PR chạm file sau):**
+- *Chữ khối 09*: câu khi chưa có A lặp câu mục đích, "blocks 03 to 08" tính cả khối câu hỏi; ghi chú dưới nút trùng ý;
+  câu tự gõ chưa nói cả hai bên bị ép dùng BM25; "in progress" là chữ nội bộ; câu "unranked" có thể trỏ tới bảng; "B
+  (this page now)" → "current page"; ghi chú của mục con còn cụt; "Passages before the top-K cut" → "Passages kept…";
+  "First passage" → "Top passage (rank 1)"; thuật ngữ nên "at least one side has no rank yet"; câu mục đích gọn hơn;
+  khoảng hạng giống hệt nhau đọc "rank 3–4, a tie" (chưa chắc là hoà); "filtered out at:" có dấu hai chấm giữa câu.
+- *Method and limits*: "both filters" mơ hồ; "decide… decides"; luật 1 ghi cứng "Q10", Limits ghi cứng "9 questions" /
+  "all 10" (nên đếm câu có `rule != none`); luật 3 lời khuyên lệch nhẹ với câu trả lời; luật 4 "does not depend on how
+  passages are counted"; luật 5 chữ "cut" không hợp với No chunking, chưa nói ca 2 cách chia cùng số đoạn; luật 6 "lower
+  rank" / "including one end"; Limits gạch 2 + 3 nên tách lại; chưa nói hệ quả của việc phụ thuộc Haiku / MMR.
+- *Code / test*: không có test nối `pinnedView` / `effectiveSettings` (gỡ đi có thể làm crash trang mà test vẫn xanh);
+  `abAnswer` chưa có nhánh `never` (kiểm đủ mọi lý do lúc biên dịch); không có test thuật ngữ phủ mọi `NoWinnerReason`;
+  test nối dây cho mọi cách chia cùng 3 đoạn nên không phân biệt số đoạn của A và B (cắt "whole" còn 1 đoạn → assert
+  `{a: 1, b: 3}`); Fusion / α vẫn hiện khi Hybrid rơi về BM25 (chỉ file định dạng 2); hạng từng bài của Q3 / Q7 chưa hiện
+  trong A/B; "tied at this pick" thiếu "with N others".
+- *Trình bày*: ô "First passage" cao 6 dòng ở 375px; `ux-shots` chưa chụp các trạng thái A/B (Claude chụp tay 8 trạng
+  thái × 1440 / 375).
+- **Thy quyết**: (a) 2 cách chia cùng số đoạn (Fixed 300 và Semantic, cùng 102) ra "102 passages against 102" — đúng kỹ
+  thuật (ranh giới khác) nhưng dễ hiểu lầm; gợi ý "(both 102 passages, cut at different places)"; (b) ADR-0042 dòng
+  62–63 vẫn ghi câu nháp — thêm 1 dòng "chữ đã duyệt: xem UI-0042" ở dòng Trạng thái (như ADR-0038) hay để nguyên;
+  (c) README ×3 chưa nhắc khối A/B.
+- **Đề xuất luật máy** (lỗi reviewer bắt lần 2 → máy): (1) câu giải thích một điều kiện "hoặc" phải kể đủ mọi nhánh —
+  test thuật ngữ phủ mọi `NoWinnerReason` + `never` trong `abAnswer` (lỗi thuật ngữ thiếu lý do bị code + ux cùng bắt);
+  (2) test nối dây A/B dùng 2 cách chia có số đoạn khác nhau (cùng họ "passage ≠ id fixture"); (3) mỗi hàng bảng
+  `docs/decisions/README.md` đủ ô + ngày khớp ngày trong ADR (commit 2).

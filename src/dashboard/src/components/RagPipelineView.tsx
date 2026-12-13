@@ -24,6 +24,8 @@ import {
   type KeyNumber,
 } from "@/components/AppBlock";
 import { MIX_MAX, MIX_MIN } from "@/components/PostingTimeHeatmap";
+import { CompareBlock } from "@/components/RagCompare";
+import { DataTable, type Column } from "@/components/RagDataTable";
 import { postLimits, postMethodSteps, PostRetrievalControls } from "@/components/RagPostRetrieval";
 import { TermGroups, type TermGroup } from "@/components/TermGlossary";
 import { getRagDemoFile } from "@/lib/api";
@@ -50,7 +52,13 @@ import {
   type MetadataSelection,
   type ThreadPart,
 } from "@/lib/ragDemo/filters.ts";
-import { DEFAULT_PIPELINE, runPipeline, type FilterStep, type PipelineResult } from "@/lib/ragDemo/pipeline.ts";
+import {
+  DEFAULT_PIPELINE,
+  runPipeline,
+  type FilterStep,
+  type PipelineConfig,
+  type PipelineResult,
+} from "@/lib/ragDemo/pipeline.ts";
 import { RRF_K } from "@/lib/ragDemo/fuse.ts";
 import { matchSpans, queryMatcher, type QueryMatcher } from "@/lib/ragDemo/highlight.ts";
 import type { Rerank } from "@/lib/ragDemo/rerank.ts";
@@ -254,6 +262,35 @@ function effectiveSettings(settings: Settings): Settings {
     : settings;
 }
 
+// Cấu hình engine từ lựa chọn của trang — một chỗ cho B (trang) và A (khối 09 A/B), để hai bên không lệch cách dựng
+function pipelineConfig(view: Settings): PipelineConfig {
+  return {
+    ...DEFAULT_PIPELINE,
+    way: view.way,
+    context: view.context,
+    transform: view.transform,
+    retriever: view.retriever,
+    rerank: view.rerank,
+    bm25: bm25Params(view.k1, view.b),
+    fusion: view.fusion,
+    alpha: view.alpha,
+    metadata: view.metadata,
+    topN: view.topN,
+    topK: view.topK,
+    haikuFilter: view.haikuFilter,
+    nearDuplicate: view.nearDuplicate,
+    nearDuplicateThreshold: view.threshold,
+    mmr: view.mmr,
+    lambda: view.lambda,
+  };
+}
+
+// A của khối 09: lựa chọn đã giữ + câu hỏi HIỆN TẠI của trang (Thy chọn 2026-12-12: đổi câu hỏi → A chạy lại trên câu
+// mới), rồi cùng luật câu tự gõ như B (`effectiveSettings`)
+function pinnedView(pinned: Settings, current: Pick<Settings, "question" | "source" | "typed">): Settings {
+  return effectiveSettings({ ...pinned, question: current.question, source: current.source, typed: current.typed });
+}
+
 // Ngôn ngữ gốc của 10 câu hỏi cố định (ADR-0037 D10: câu 6 tiếng Pháp, còn lại tiếng Việt)
 function questionLanguage(question: Question): string {
   return question.number === 6 ? "French" : "Vietnamese";
@@ -306,6 +343,9 @@ export function RagPipelineView() {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState<Settings>(START);
+  // Khối 09: lựa chọn đã giữ làm A (null = chưa giữ). Giữ lựa chọn GỐC, không phải cấu hình hiệu lực: như B, quay từ câu
+  // tự gõ về câu cố định thấy đúng lựa chọn cũ
+  const [pinned, setPinned] = useState<Settings | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -330,31 +370,14 @@ export function RagPipelineView() {
     [demo, settings.way, settings.context],
   );
   const question = demo?.questions.find((q) => q.number === settings.question) ?? null;
-  const view = effectiveSettings(settings);
+  // Ổn định theo `settings` để memo chạy engine phụ thuộc cả cấu hình (`pipelineConfig`) thay vì liệt kê từng khoá
+  const view = useMemo(() => effectiveSettings(settings), [settings]);
   // null = đang ở câu tự gõ; "" = chưa gõ gì (không chạy, khối kết quả nhắc gõ)
   const typedText = settings.source === "typed" ? settings.typed.trim() : null;
   const runs = useMemo(() => {
     if (!demo || !index || !question) return null;
     if (typedText === "") return null;
-    const config = {
-      ...DEFAULT_PIPELINE,
-      way: view.way,
-      context: view.context,
-      transform: view.transform,
-      retriever: view.retriever,
-      rerank: view.rerank,
-      bm25: bm25Params(view.k1, view.b),
-      fusion: view.fusion,
-      alpha: view.alpha,
-      metadata: view.metadata,
-      topN: view.topN,
-      topK: view.topK,
-      haikuFilter: view.haikuFilter,
-      nearDuplicate: view.nearDuplicate,
-      nearDuplicateThreshold: view.threshold,
-      mmr: view.mmr,
-      lambda: view.lambda,
-    };
+    const config = pipelineConfig(view);
     const query = typedText === null ? { question } : { freeText: typedText };
     // Khối 07 hiện danh sách ngay sau bước tìm: chạy lại cùng cấu hình với mọi bước sau tắt (Thy chọn tách theo bước,
     // 2026-12-09); không có bước sau nào bật thì hai lần chạy cho cùng kết quả → dùng lại
@@ -366,28 +389,27 @@ export function RagPipelineView() {
       plain.nearDuplicate === config.nearDuplicate &&
       plain.mmr === config.mmr;
     return { final, retrieved: sameAsFinal ? final : runPipeline(demo, index, query, plain) };
+  }, [demo, index, question, typedText, view]);
+
+  // A chạy cùng câu (cố định hoặc tự gõ) với B; index BM25 dựng riêng khi A khác cách chia / câu ngữ cảnh
+  const pinnedRun = useMemo(() => {
+    if (!demo || !index || !question || pinned === null || typedText === "") return null;
+    const a = pinnedView(pinned, { question: settings.question, source: settings.source, typed: settings.typed });
+    const sameIndex = a.way === view.way && a.context === view.context;
+    const indexA = sameIndex ? index : buildWayIndex(demo, a.way, a.context);
+    const query = typedText === null ? { question } : { freeText: typedText };
+    return { view: a, result: runPipeline(demo, indexA, query, pipelineConfig(a)) };
   }, [
     demo,
     index,
     question,
     typedText,
+    pinned,
+    settings.question,
+    settings.source,
+    settings.typed,
     view.way,
     view.context,
-    view.transform,
-    view.retriever,
-    view.rerank,
-    view.k1,
-    view.b,
-    view.fusion,
-    view.alpha,
-    view.metadata,
-    view.topN,
-    view.topK,
-    view.haikuFilter,
-    view.nearDuplicate,
-    view.threshold,
-    view.mmr,
-    view.lambda,
   ]);
 
   if (failed) {
@@ -444,6 +466,17 @@ export function RagPipelineView() {
         before={goldRetrieved}
         received={retrieved?.final?.length ?? null}
         update={update}
+      />
+      <CompareBlock
+        demo={demo}
+        question={question}
+        typedText={typedText}
+        pinned={pinnedRun?.view ?? (pinned === null ? null : pinnedView(pinned, settings))}
+        current={view}
+        resultA={pinnedRun?.result ?? null}
+        resultB={result}
+        onKeep={() => setPinned(settings)}
+        onClear={() => setPinned(null)}
       />
       <AboutBlock demo={demo} />
       <TermsBlock demo={demo} />
@@ -2226,86 +2259,6 @@ function ChunkingBlock({
   );
 }
 
-// Bảng của trang (bảng 7 cách chia, bảng 19 bài, bảng cặp cosine): một kiểu cho cả 3 (PR 2b commit 3, NIT review
-// commit 1: header lệch cột vì `pr-2` bị `pr-4` đè, cột nhảy khi đổi dòng chọn, hàng có hover mà không bấm được, số
-// màu secondary trong khi bảng khác dùng primary). `table-fixed` + `colgroup`: bề rộng cột cố định, chữ đậm ở dòng
-// chọn không đẩy cột. Mọi ô cùng `px-3` → header thẳng cột với số. Cột số căn phải, tabular-nums (K6). Dòng chọn có
-// chữ (cột đầu tự ghi "selected"), không chỉ màu nền. Màn hẹp: cuộn ngang trong khung riêng, chọn được bằng bàn phím
-// (axe scrollable-region-focusable)
-type Column<R> = { header: string; width: string; numeric?: boolean; cell: (row: R) => ReactNode };
-
-function DataTable<R>({
-  label,
-  columns,
-  rows,
-  rowKey,
-  isSelected,
-  minWidth,
-  compact = false,
-}: {
-  label: string;
-  columns: readonly Column<R>[];
-  rows: readonly R[];
-  rowKey: (row: R) => string;
-  isSelected?: (row: R) => boolean;
-  minWidth: number;
-  compact?: boolean;
-}) {
-  const pad = compact ? "px-3 py-1.5" : "px-3 py-3";
-  return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={label}>
-      <table className="w-full table-fixed border-collapse" style={{ minWidth }}>
-        <colgroup>
-          {columns.map((column) => (
-            <col key={column.header} style={{ width: column.width }} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr className="border-b border-border-hairline align-bottom">
-            {columns.map((column) => (
-              <th
-                key={column.header}
-                scope="col"
-                className={`px-3 py-2.5 ${column.numeric ? "text-right" : "text-left"} ${TYPE.th}`}
-              >
-                {column.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const on = isSelected?.(row) ?? false;
-            return (
-              <tr
-                key={rowKey(row)}
-                aria-current={on ? "true" : undefined}
-                className={`border-t border-border-hairline align-baseline ${on ? "bg-warm-surface" : ""}`}
-              >
-                {columns.map((column, i) => {
-                  const kind = column.numeric
-                    ? `text-right ${TYPE.mono} whitespace-nowrap`
-                    : `text-left ${TYPE.cell}`;
-                  const className = `${pad} ${kind} text-text-primary ${on ? "font-semibold" : "font-normal"}`;
-                  return i === 0 ? (
-                    <th key={column.header} scope="row" className={className}>
-                      {column.cell(row)}
-                    </th>
-                  ) : (
-                    <td key={column.header} className={className}>
-                      {column.cell(row)}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 // Bảng 7 cách chia (Thy D3)
 function ChunkingTable({ rows, selected }: { rows: { way: Way; stats: ChunkStats }[]; selected: Way }) {
   const number = (value: number | undefined) => (value === undefined ? "—" : count(Math.round(value)));
@@ -2997,6 +2950,13 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           id: "rank-going-in",
           term: "Rank going in, arrow (▲ / ▼)",
           plain: `A mark such as “rerank: 15 ▲ 14” on a passage in block ${ragNumber("post")}: the passage was 15th in the list reranking received and moved up 14 places. Only reranking and MMR reorder the list, so only they leave a mark; ▼ means down. Filters only drop passages and leave no mark.`,
+        },
+        // RAG PR 4b commit 3: khối 09 A/B (luật: ADR-0041 đoạn "So A/B" + ADR-0042)
+        {
+          id: "ab-compare",
+          term: "A/B comparison, no clear winner",
+          // Review vòng 1 (chặn, cả 3 reviewer): kể ĐỦ 5 lý do của `NoWinnerReason` (`answer.ts`)
+          plain: `Block ${ragNumber("compare")} runs the same question with two sets of settings: A, kept with a button, and B, the page as it is now. The side that ranks the correct answer higher wins. “No clear winner” is one of five cases: the two rank ranges overlap; neither side ranks the correct answer; one side has no rank yet (in progress); one side used BM25 only while the other used dense similarity; or the two sides use different chunking methods, so a rank does not mean the same on both sides.`,
         },
         // RAG PR 3b commit 3
         { id: "matched-word", term: MATCH_NAME, plain: MATCH_TERM },
