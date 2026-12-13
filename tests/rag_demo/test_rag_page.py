@@ -1601,7 +1601,8 @@ def test_retrieval_only_turns_off_every_later_step(tmp_path: Path) -> None:
 def test_post_retrieval_block_sits_after_retrieval(tmp_path: Path) -> None:
     got = call(tmp_path, [{"const": "RAG_SECTIONS"}, {"const": "PIPELINE_STEPS"}])
     sections = got[0]
-    assert [s[0] for s in sections][6:] == ["passages", "post", "about", "terms"]
+    # RAG PR 4b commit 3: khối 09 A/B ngay sau Post-retrieval
+    assert [s[0] for s in sections][6:] == ["passages", "post", "compare", "about", "terms"]
     # số khối liền nhau 01, 02, … — chèn khối không làm lệch số
     assert [s[1] for s in sections] == [f"{i:02d}" for i in range(1, len(sections) + 1)]
     step9 = next(step for step in got[1] if step["number"] == 9)

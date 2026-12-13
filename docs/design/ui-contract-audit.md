@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:788#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:790#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
