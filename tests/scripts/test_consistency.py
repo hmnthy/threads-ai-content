@@ -1781,6 +1781,13 @@ LEARNED_RULES = [
         "- the correct answer is not found when it shares no word with the question",
         "- BM25 ranks the passages that share a word with your question",
     ),
+    # ADR-0042: chuỗi A/B thành 6 luật; ca miss là câu đúng cùng từ khoá
+    (
+        "ADR0042-five-ab-rules",
+        "src/dashboard/src/lib/ragDemo/answer.ts",
+        "// So A/B trên cùng một câu hỏi theo 5 điều của ADR-0041, xét theo thứ tự.",
+        "// So A/B trên cùng một câu hỏi theo 6 điều của ADR-0041 + ADR-0042, xét theo thứ tự.",
+    ),
 ]
 
 

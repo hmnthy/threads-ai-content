@@ -1276,3 +1276,15 @@ pattern = '(?i)\bshares? (no|a) words? with (the|this) question\b'
 why = "Từ ADR-0037 D11 + D7: BM25 tìm bằng câu hỏi, các câu con của khối 06, hoặc câu tự gõ — 'the question' viết cứng sai ở 2 trục sau"
 fix = "Dùng `searchedText(searchedOf(typed, transform))` / `emptyListSentence` của ragPage.ts, hoặc nói chung 'the query'"
 paths = ["src/**", "README*.md"]
+
+[[forbid]]
+id = "ADR0042-five-ab-rules"
+adr = "0042"
+# ADR-0042 chèn luật "khác cách chia → no clear winner" vào chuỗi A/B của ADR-0041 → chuỗi thành 6 luật. Chỉ bắt đúng
+# các cụm cũ đếm 5 luật (comment `compareAB`, ghi chú phiên); ca miss là câu đúng đếm 6 luật cùng từ khoá
+# ("theo 6 điều của ADR-0041 + ADR-0042"). Test hit/miss: tests/scripts/test_consistency.py
+pattern = '5 điều của ADR-0041|A/B 5 bước|đủ 5 bước A/B'
+why = "Từ ADR-0042: chuỗi A/B có 6 luật (thêm luật hai bên khác cách chia, đặt trước luật so khoảng hạng)"
+fix = "Ghi 6 luật — 'theo 6 điều của ADR-0041 + ADR-0042'"
+paths = ["docs/**", "src/**", "scripts/**", "tests/**", "README*.md"]
+allow = ["docs/decisions/**", "docs/design/ui-contract-audit.md", "tests/scripts/test_consistency.py"]

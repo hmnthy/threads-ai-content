@@ -818,7 +818,8 @@ bài ở mục cuối.
   rõ rệt, câu 7 tốt hơn ở 5 / 7 cách chia nhưng kém 1 hạng ở recursive 500 (cách chia mặc định) — bảng đủ trong ADR-0041). A/B xét theo thứ tự:
   câu không có đáp án thì không phán quyết; một bên "in progress", hoặc một bên "hybrid rơi về BM25" còn bên kia có dense thật →
   "no clear winner"; một bên rơi về BM25 so với BM25 thật (hoặc cả hai rơi về) → so bình thường; có hạng thắng không
-  hạng, cả hai không có hạng → "no clear winner"; khoảng chồng nhau → "no clear winner". Mũi tên đổi hạng chỉ ở rerank và MMR,
+  hạng, cả hai không có hạng → "no clear winner"; hai bên khác cách chia → "no clear winner" (hạng đếm theo đơn vị
+  khác nhau — ADR-0042); khoảng chồng nhau → "no clear winner". Mũi tên đổi hạng chỉ ở rerank và MMR,
   khoảng chồng nhau thì không vẽ. Khi file còn mục chờ (định dạng 2; định dạng 3 không còn — mục "Định dạng 3"), phần dense còn chờ có 2 trường hợp: "hybrid rơi về BM25" (chỉ chạy BM25, các bước
   sau vẫn chạy, nhãn "BM25 only") và "dense trần cần phần còn chờ" (khối dense "in progress", các bước sau bỏ qua); lọc
   gần trùng và MMR luôn dùng cosine của chữ gốc. Câu tự gõ: chỉ BM25, kèm lọc metadata, lọc gần trùng, MMR, cắt top-K,
