@@ -1630,3 +1630,36 @@ copy 0 chặn, ux PASS, 0 vi phạm máy đo.
   test thuật ngữ phủ mọi `NoWinnerReason` + `never` trong `abAnswer` (lỗi thuật ngữ thiếu lý do bị code + ux cùng bắt);
   (2) test nối dây A/B dùng 2 cách chia có số đoạn khác nhau (cùng họ "passage ≠ id fixture"); (3) mỗi hàng bảng
   `docs/decisions/README.md` đủ ô + ngày khớp ngày trong ADR (commit 2).
+
+### Sửa 4 câu kỹ thuật sai trên trang live (Thy duyệt chữ 2026-12-14)
+
+Lý do: audit biên tập + `ml-review` 2026-12-14 (báo cáo riêng tư `data/audits/content-edit/2026-12-14/SUMMARY.md`
+mục 3); Claude chạy lại xác nhận từng lỗi. Không ghi ADR: sửa câu sai sự thật, không đổi quyết định. Vòng 1:
+`copy-reviewer`, `code-reviewer`, `ux-reviewer` 0 lỗi chặn; `code-reviewer` bắt thêm định nghĩa median thứ 4 (bảng
+thuật ngữ `/topics`) — sửa cùng commit. Thy chọn 3 câu qua câu hỏi (bản ngắn / nói rõ views / ghi rõ thư viện).
+
+- Định nghĩa median (Method `/overview` mục "Median and middle half", Method `/analytics` khối 01, Method khối "one
+  content unit vs the channel" trên `/analytics` + panel hero landing): "The median is the rate of the middle content
+  unit once they are sorted by that rate." (sai khi n chẵn: `statistics.median` lấy trung bình 2 bài giữa) → "Half the
+  content units have a rate at or below the median, half at or above it."
+- Bảng thuật ngữ `/topics` "Median, IQR, n": "The median is the middle rate of a group: half its content units are
+  above, half below." (sai khi n lẻ: bài giữa không trên, không dưới) → "Half a group's content units have a rate at or
+  below the median, half at or above it."
+- `/overview` khối 01, gạch cuối: "…not a pooled total, so one breakout content unit cannot move it much." (sai khi n
+  nhỏ: cửa sổ mặc định n = 3, thay bài giữa bằng 1 bài bứt phá → median +49 %) → "…not a pooled total, so each content
+  unit counts once, whatever its views."
+- `/overview` Limits: "…so numbers can be up to a day old; …" (khoảng hở lớn nhất giữa 2 lần đọc: 51.9 h trong 30 ngày,
+  111.6 h từ 31/8) → "…so numbers are usually less than a day old; …" (câu chuẩn của luật `ADR0035-old-refresh-limit`;
+  thời gian số liệu mới nhất đã cũ > 24 h: 6.9 % của 30 ngày, 9.9 % từ 31/8).
+- Bảng thuật ngữ `/topics` "HDBSCAN", công thức: "core(x) = distance from x to its k-th nearest neighbour (x itself
+  counts as the first)" → "… (not counting x itself, as in the hdbscan library)". Thư viện `hdbscan` 0.8.44 truy vấn
+  `k = min_samples + 1` gồm cả x rồi lấy láng giềng cuối; bài báo gốc (Campello 2013) và scikit-learn đếm cả x — nêu
+  tên thư viện để người đọc chuyên môn không tưởng trang sai.
+- **NIT (không sửa trong PR này):** thuật ngữ `/topics` "Medians resist outliers: one breakout content unit moves a
+  mean a lot and a median very little." (đúng kiểu sách giáo khoa, n ≥ 4 mỗi topic; cùng họ câu vừa sửa — Thy xem ở
+  Lượt 2) · Limits `/overview` gọi đúng tên chip "data as of" thay "the time at the top of the page" · công thức mono
+  xuống dòng không thụt lề ở 375 px (đuôi dòng `core(x)` trông như dòng riêng) · "re-read" gãy "re- / read" ở 375 px ·
+  "neighbor" (`LandingTechStack.tsx`) vs "neighbour" (`TopicMethods.tsx`, `RagPipelineView.tsx`) · content unit
+  `18117744790996401` không được đọc lại từ 2026-10-12 (có thể bài đã xoá — số đứng yên vẫn vào median; kiểm ở PR khác).
+- **Đề xuất luật máy:** `[[forbid]]` câu định nghĩa median "middle rate / rate of the middle content unit" (lỗi gặp ở 4
+  chỗ), kèm test câu đúng không bị bắt.

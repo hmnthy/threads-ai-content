@@ -81,7 +81,7 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
           id: "median",
           term: "Median, IQR, n",
           plain:
-            "The median is the middle rate of a group: half its content units are above, half below. The middle half runs from Q1 to Q3; its width, Q3 − Q1, is the interquartile range (IQR), and this page shows the range itself. n is how many content units with recorded views a number is based on.",
+            "Half a group's content units have a rate at or below the median, half at or above it. The middle half runs from Q1 to Q3; its width, Q3 − Q1, is the interquartile range (IQR), and this page shows the range itself. n is how many content units with recorded views a number is based on.",
           formula: ["middle half = [Q_1, Q_3]   (25th and 75th percentiles, linear interpolation)"],
           where: [
             "Medians resist outliers: one breakout content unit moves a mean a lot and a median very little.",
@@ -164,7 +164,7 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
           plain:
             "HDBSCAN finds groups of points that sit densely together in the compressed space. It does not need the number of topics in advance. Points in no dense group are left out as noise (“unclustered”) instead of being forced into a topic.",
           formula: [
-            "core(x) = distance from x to its k-th nearest neighbour  (x itself counts as the first)",
+            "core(x) = distance from x to its k-th nearest neighbour  (not counting x itself, as in the hdbscan library)",
             "d_mreach(a, b) = max( core(a), core(b), d(a, b) )",
           ],
           where: [

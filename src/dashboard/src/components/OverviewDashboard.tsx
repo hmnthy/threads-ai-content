@@ -169,14 +169,14 @@ export function OverviewDashboard({
             },
             {
               title: "Median and middle half",
-              plain: "The median is the rate of the middle content unit once they are sorted by that rate. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); its width, Q₃ − Q₁, is the interquartile range (IQR); this page shows the range itself, Q₁ to Q₃.",
+              plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); its width, Q₃ − Q₁, is the interquartile range (IQR); this page shows the range itself, Q₁ to Q₃.",
               formula: ["middle half = [ Q_1 , Q_3 ]", "IQR = Q_3 − Q_1"],
             },
           ]}
           limits={[
             "Content units **without recorded views** are left out of every rate: no recorded views is not a 0% rate.",
             "Interactions and views are **counted to date**, so a content unit published early in the window has had more time to collect them.",
-            "Views and interactions are re-read from Threads every 4 hours, only while the collecting laptop is awake, so numbers can be up to a day old; the time at the top of the page says when they were last read.",
+            "Views and interactions are re-read from Threads every 4 hours, only while the collecting laptop is awake, so numbers are usually less than a day old; the time at the top of the page says when they were last read.",
             "Content units published after the last day on the chart are in no window yet.",
             `A content unit published **between midnight and 9 am Paris time** (8 am for a few weeks a year) is counted on its Paris date, but the account's views from those first hours land on the chart day before. This only matters at the edges of a window.${
               dayMismatch && dayMismatch.total > 0
@@ -224,7 +224,7 @@ function windowPoints(data: WindowAnalytics | null, channel: DistributionStats |
         ]
       : []),
     "**Account views** in the band above are the whole account's daily views as Threads reports them, not the sum of the content units' views.",
-    "Each rate shown is the **median across content units**, not a pooled total, so one breakout content unit cannot move it much.",
+    "Each rate shown is the **median across content units**, not a pooled total, so each content unit counts once, whatever its views.",
   ];
 }
 
