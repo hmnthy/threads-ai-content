@@ -397,7 +397,7 @@ export function UnitVsChannel({
           },
           {
             title: "Median and middle half",
-            plain: "The median is the rate of the middle content unit once they are sorted by rate. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); the grey band shows it.",
+            plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); the grey band shows it.",
             formula: "middle half = [ Q_1 , Q_3 ]",
           },
           {
