@@ -1,6 +1,6 @@
 // Chụp trang cho @agent-ux-reviewer: toàn trang ở 3 khổ + từng khối của <main> ở khổ rộng, ở 2 trạng thái
 // (như người xem thấy lúc mở trang / mọi khối thu gọn đã mở). Kèm máy đo theo sổ luật UI/UX
-// (docs/claude/design-system.md §3b; máy đo luật [máy] thuộc T/L/C/K/A, còn N/B/X do reviewer chấm):
+// (docs/claude/design-system.md §3b; máy đo luật [máy] thuộc T/L/C/K/A/W, còn N/B/X do reviewer chấm):
 // `violations` = luật [máy], còn ≥ 1 thì UX gate FAIL;
 // `warnings` = luật [máy·gợi ý], reviewer xác nhận trên ảnh. Ảnh + report.json lưu ở data/ux-shots/
 // (gitignored, riêng tư). Cần `npm run dev` đang chạy (hoặc BASE_URL trỏ server khác).
@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:3100 node scripts/ux-shots.mjs topics analytics
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -82,6 +82,29 @@ export const RULES = {
     slack: 8, // K3: đáy hộp cách dòng cuối tối đa padding + chừng này px — quá thì hộp bị kéo giãn
   },
 };
+
+// W1 (design-system §3b, ADR-0043): số từ văn giải thích ở lớp mặc định — trang như lúc mở, khổ rộng nhất, chưa bấm
+// mở gì. Chạy trong trình duyệt. Đếm toàn trang trừ Nav / footer; bỏ bảng + svg (dữ liệu) và dòng có ≥ 30 % từ mang
+// dấu tiếng Việt (chữ gốc của bài, không phải chữ của trang) — cùng cách đếm với máy đo của audit biên tập 2026-12-14.
+// Bản sao gắn vào trang để `innerText` theo CSS thật (phần `hidden` / đóng không tính)
+export function copyWords() {
+  // Chỉ dấu riêng của tiếng Việt: á à é ó… dùng chung với tiếng Pháp nên không tính — dòng Việt ngắn toàn dấu chung
+  // (hiếm) bị đếm như chữ của trang; cùng cách với lần đo audit để mốc so được
+  const VI = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+  const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’.\-%]*/gu;
+  const clone = document.body.cloneNode(true);
+  clone.querySelectorAll("nav, footer, table, svg, script, style, nextjs-portal").forEach((el) => el.remove());
+  Object.assign(clone.style, { position: "absolute", left: "-99999px", top: "0", width: `${document.body.offsetWidth}px` });
+  document.documentElement.appendChild(clone);
+  const lines = (clone.innerText || "").split("\n");
+  clone.remove();
+  let words = 0;
+  for (const line of lines) {
+    const found = line.match(WORD) ?? [];
+    if (found.length && found.filter((w) => VI.test(w)).length / found.length < 0.3) words += found.length;
+  }
+  return words;
+}
 
 // Đo trên trang đã render (chạy trong trình duyệt). Trả về vi phạm [máy], gợi ý [máy·gợi ý], bảng heading
 export function measure({ tier, rules }) {
@@ -523,6 +546,7 @@ if (process.argv[1] && realpathSync.native(fileURLToPath(import.meta.url)) === r
               entry.files.push(file);
             }
           }
+          if (width === WIDTHS[0] && state === "as-loaded") entry.words = await page.evaluate(copyWords);
           if (width === WIDTHS[0]) {
             const blocks = await page.locator("main > div > *, main > section").all();
             let i = 1;
@@ -585,11 +609,31 @@ if (process.argv[1] && realpathSync.native(fileURLToPath(import.meta.url)) === r
     Object.entries(roleTable).map(([role, styles]) => [role, Object.fromEntries(Object.entries(styles).map(([s, rs]) => [s, [...rs]]))]),
   );
 
+  // W1: lớp mặc định không vượt ngân sách chữ của trang (`copy-budget.json`, ADR-0043). Mốc = số đo của lần cắt gần
+  // nhất; trang ngắn đi rõ rệt → gợi ý hạ mốc (bánh cóc: chỉ đi xuống). Trang không đo xong thì không chấm
+  const budget = JSON.parse(readFileSync(new URL("./copy-budget.json", import.meta.url), "utf8"));
+  const wordFails = [];
+  for (const [route, e] of Object.entries(report)) {
+    const cap = budget.routes[route];
+    if (e.words === undefined || e.runErrors.length) continue;
+    if (cap === undefined) {
+      // trang mới chưa có mốc: không được lọt W1 im lặng (ux-reviewer 2026-12-15) — đo rồi ghi mốc vào copy-budget.json
+      wordFails.push({ rule: "W1", detail: `${route}: chưa có ngân sách chữ trong copy-budget.json (đo được ${e.words} từ)`, key: `W1|no-budget|${route}` });
+      continue;
+    }
+    const limit = Math.floor(cap * (1 + budget.tolerance));
+    if (e.words > limit) {
+      wordFails.push({ rule: "W1", detail: `${route}: ${e.words} từ ở lớp mặc định > ngân sách ${cap} (+${budget.tolerance * 100}% = ${limit})`, key: `W1|${route}` });
+    } else if (e.words < cap * (1 - budget.tolerance)) {
+      console.log(`Gợi ý W1: ${route} còn ${e.words} từ, dưới mốc ${cap} hơn ${budget.tolerance * 100}% → hạ mốc trong copy-budget.json`);
+    }
+  }
+
   mkdirSync(ROOT, { recursive: true });
-  writeFileSync(path.join(ROOT, "report.json"), JSON.stringify({ routes: report, roleTable: roleSummary, crossRoute }, null, 2));
+  writeFileSync(path.join(ROOT, "report.json"), JSON.stringify({ routes: report, roleTable: roleSummary, crossRoute, wordFails }, null, 2));
   console.log(`Ảnh + report.json: ${ROOT}`);
   // Đếm lỗi riêng: cùng `key` (luật + vị trí) ở nhiều khổ màn hình chỉ tính 1 lần
-  let total = crossRoute.length;
+  let total = crossRoute.length + wordFails.length;
   let unfinished = 0; // khổ không đo xong (`runErrors`) — gate FAIL, đếm riêng với vi phạm luật
   for (const [route, e] of Object.entries(report)) {
     const unique = new Map();
@@ -603,10 +647,12 @@ if (process.argv[1] && realpathSync.native(fileURLToPath(import.meta.url)) === r
     total += unique.size;
     unfinished += e.runErrors.length;
     const rules = Object.entries(byRule).map(([r, k]) => `${r}×${k}`).join(" ") || "—";
-    console.log(`${route}: ${e.files.length} ảnh · lỗi console ${e.consoleErrors.length} · vi phạm ${unique.size} (${rules}) · gợi ý ${warns.size}`);
+    const words = e.words === undefined ? "" : ` · ${e.words} từ lớp mặc định (mốc ${budget.routes[route] ?? "—"})`;
+    console.log(`${route}: ${e.files.length} ảnh${words} · lỗi console ${e.consoleErrors.length} · vi phạm ${unique.size} (${rules}) · gợi ý ${warns.size}`);
     for (const err of e.runErrors) console.log(`  không đo xong ${err}`);
   }
   if (crossRoute.length) console.log(`Giữa các trang (T3): ${crossRoute.length} vai khác kiểu`);
+  for (const f of wordFails) console.log(`Vượt ngân sách chữ (W1): ${f.detail}`);
   const failure = [total && `${total} vi phạm riêng (gộp 3 khổ)`, unfinished && `${unfinished} khổ không đo xong`].filter(Boolean).join(" + ");
   console.log(`UX gate (máy): ${failure ? `FAIL · ${failure}` : "PASS"} — chi tiết trong report.json`);
 }

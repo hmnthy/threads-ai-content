@@ -194,6 +194,8 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
           "Content units that fit no topic are **kept apart as unclustered**, not forced into the nearest topic.",
           "**Select a topic** to see its keywords, its most typical content units and where it sits on the map.",
         ]}
+        // Bản gọn của landing (X9, ADR-0043): giữ lý do phương pháp "text alone"; 2 gạch sau lặp chú thích danh sách
+        landingKeep={[0]}
         keyNumbers={
           run
             ? [
@@ -694,6 +696,10 @@ export function StabilityPanel({ data }: { data: LandingData }) {
           "The rule a lead must pass is **fixed in advance**: it must stand out again, in the same direction, in at least 75 of 100 reruns with other random seeds and 3% of content units left out at random.",
           "On the topics of Nov 4, 2026, no topic stood out to begin with. Across the reruns, the most often any topic stood out the same way (same rate, same direction) was 9 of 100, far below 75.",
         ]}
+        // Bản gọn của landing (X9, ADR-0043): giữ luật chốt trước + kết quả lần kiểm duy nhất (bằng chứng chính);
+        // 3 gạch đầu lặp ý của khối topic so với kênh
+        landingKeep={[3, 4]}
+        landingNumbers
         keyNumbers={
           run
             ? [

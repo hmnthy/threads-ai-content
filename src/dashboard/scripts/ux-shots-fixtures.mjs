@@ -1,11 +1,11 @@
 // Kiểm chính máy đo của ux-shots.mjs trên trang mẫu dựng tay: mỗi luật [máy] có bố cục đúng (phải 0 vi phạm) và bố
 // cục sai (phải bị bắt đúng luật). Máy đo bố cục dễ sai khi chỉ đọc code (ADR-0030: phép đo sticky sai nhiều lượt vì so
 // chiều cao thay cơ chế CSS) — sửa phép đo thì thêm trường hợp ở đây rồi chạy lại; mỗi trường hợp chỉ sai đúng một chỗ,
-// để bỏ một phép kiểm thì ít nhất một trường hợp hỏng. Hiện phủ K1–K3 (hộp Key numbers).
+// để bỏ một phép kiểm thì ít nhất một trường hợp hỏng. Hiện phủ K1–K3 (hộp Key numbers), T5 (panel hero), W1 (đếm từ).
 //
 //   node scripts/ux-shots-fixtures.mjs        (cần trình duyệt như ux-shots: BROWSER_CHANNEL, mặc định msedge)
 import { chromium } from "playwright";
-import { RULES, measure } from "./ux-shots.mjs";
+import { RULES, copyWords, measure } from "./ux-shots.mjs";
 
 const CSS = `
 body{font:15px/1.6 sans-serif;margin:0;padding:16px}
@@ -123,6 +123,22 @@ const T5_CASES = [
   ["T5-C sai: tiêu đề khối thứ 2 trong panel hero không được ngoại lệ", landingPage('<section data-ux="hero-panel"><h3>Question?</h3><h3>Another block</h3></section>'), ["T5|parent"]],
 ];
 
+// W1 — đếm từ lớp mặc định (ADR-0043): trang mẫu đếm đúng 9 từ (5 + 4: "It's", "3.5%", "n", "170"); mỗi trường hợp
+// còn lại thêm đúng 1 thứ phải BỎ khi đếm — bỏ một phép loại trừ trong `copyWords` thì trường hợp đó hỏng
+const wordsPage = (extra = "") =>
+  `<!doctype html><nav>Home Topics Analytics</nav><main><p>Five words in this line.</p><p>It's 3.5% — n = 170.</p>${extra}</main><footer>Footer words here</footer>`;
+const W1_CASES = [
+  ["W1-A đúng: 2 câu tiếng Anh, bỏ Nav + footer", wordsPage(), 9],
+  ["W1-B bảng là dữ liệu", wordsPage("<table><tr><td>one two three</td></tr></table>"), 9],
+  ["W1-C svg là dữ liệu", wordsPage('<svg width="80" height="20"><text x="0" y="15">axis label</text></svg>'), 9],
+  ["W1-D phần đang ẩn không tính", wordsPage('<div style="display:none">hidden words here</div>'), 9],
+  ["W1-E dòng chữ gốc tiếng Việt không tính", wordsPage("<p>Có năm từ tiếng Việt</p>"), 9],
+  // F + G kẹp ngưỡng 30 %: 1/7 ≈ 14 % vẫn tính, 2/5 = 40 % bỏ (đổi ngưỡng thành "có từ Việt là bỏ" thì F hỏng, bỏ
+  // ngưỡng thì G hỏng). Từ Việt phải có dấu trong regex VI ("tiếng"), "giá" thì không — code-reviewer 2026-12-15
+  ["W1-F dòng tiếng Anh có 1 từ Việt (14 %) vẫn tính", wordsPage("<p>Topic keywords include the word tiếng here</p>"), 16],
+  ["W1-G dòng 2/5 từ Việt (40 %) không tính", wordsPage("<p>The word tiếng Việt here</p>"), 9],
+];
+
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? "msedge" });
 let failed = 0;
 const runCases = async (cases, tier, prefix) => {
@@ -142,7 +158,15 @@ const runCases = async (cases, tier, prefix) => {
 };
 await runCases(CASES, "app", "K");
 await runCases(T5_CASES, "landing", "T5");
+for (const [name, html, expect] of W1_CASES) {
+  const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await tab.setContent(html);
+  const got = await tab.evaluate(copyWords);
+  if (got !== expect) failed++;
+  console.log(`${got === expect ? "OK  " : "FAIL"} ${name} → ${got} từ${got === expect ? "" : ` (mong đợi: ${expect})`}`);
+  await tab.close();
+}
 await browser.close();
-const total = CASES.length + T5_CASES.length;
+const total = CASES.length + T5_CASES.length + W1_CASES.length;
 console.log(failed ? `Máy đo: ${failed}/${total} trường hợp sai` : `Máy đo: ${total}/${total} trường hợp đúng`);
 process.exitCode = failed ? 1 : 0;

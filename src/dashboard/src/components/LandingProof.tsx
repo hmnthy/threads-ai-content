@@ -328,6 +328,11 @@ function AppEngagementPanel({
           ) : null
         }
         points={points}
+        // Bản gọn của landing (X9, ADR-0043): khi có kết quả test giữ "lead, not a finding"
+        // (UI-0024-exploratory-comparisons), "so với mọi content unit khác, không so với median" (đường median vẫn vẽ)
+        // và dòng excluded (UI-0011-excluded) — code-reviewer + content-editor 2026-12-15. Các câu trạng thái (chưa
+        // chạy / cũ) đều là giới hạn → giữ hết
+        landingKeep={tests && !tests.stale ? [0, 1, 2] : undefined}
         keyNumbers={[
           // Một kết quả thống kê = một dòng (ADR-0030 K5): median kênh là số, IQR + n + phần bị loại ở ghi chú. n cùng
           // tập với `channel.stats.n` (cả unit không chữ / đăng sau lần gom cụm) — UI-0011-excluded

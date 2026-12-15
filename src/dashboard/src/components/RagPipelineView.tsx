@@ -185,7 +185,7 @@ import {
 
 // Trang /rag-pipeline bản đầu (Thy chốt 2026-11-12, phạm vi + lý do: `docs/design/ui-contract-audit.md`, mục
 // "`/rag-pipeline` — trang bản đầu thu hẹp"; khối Loading thêm sau, phương án A; bản đồ pipeline thêm sau): 5 khối theo khuôn chung (Section → lựa chọn → câu trả lời + Key
-// numbers → bằng chứng → Method and limits mở sẵn), chỉ component có sẵn của AppBlock. Engine chạy trong trình duyệt
+// numbers → bằng chứng → Method and limits; trang này thu gọn sẵn — ADR-0043), chỉ component có sẵn của AppBlock. Engine chạy trong trình duyệt
 // (`lib/ragDemo/`); các bước bản đầu chưa hiện giữ mặc định của `DEFAULT_PIPELINE` (không biến đổi câu hỏi, câu ngữ
 // cảnh tắt, lọc và MMR tắt, top-N = 20, top-K = 10). PR 2b: khối Chunking riêng + công tắc câu ngữ cảnh.
 

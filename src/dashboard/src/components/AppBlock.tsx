@@ -10,16 +10,18 @@ export { DEFINITION_TONE, TYPE };
 // Biến thể khối theo tầng (design-system §3b X1/X3/X5, ADR-0032): app là mặc định. Landing dùng LẠI chính các khối
 // của trang app (C2 — một vai, một component; Thy 2026-11-01: panel Proof của landing = panel của /topics) qua
 // `LandingBlocks`: tiêu đề lùi 1 cấp (landing có thêm tầng section display-2), card bo 20px, "Method and limits" thu
-// gọn sẵn, link thuật ngữ trỏ sang bảng thuật ngữ của /topics (landing không có bảng riêng). `labels` = số + tên ngắn
-// của khối theo id, thay nhãn của trang app (VD khối "engagement" là 03 trên /topics, 02 trong Proof của landing)
+// gọn sẵn, link thuật ngữ trỏ sang bảng thuật ngữ của /topics (landing không có bảng riêng), bản gọn (`compact`,
+// ADR-0043 / X9: không hộp Key numbers, chỉ các gạch "What to know" khối chọn giữ). `labels` = số + tên ngắn của
+// khối theo id, thay nhãn của trang app (VD khối "engagement" là 03 trên /topics, 02 trong Proof của landing)
 interface BlockVariant {
   shift: 0 | 1;
   card: "app" | "landing";
   methodOpen: boolean;
+  compact: boolean;
   termBase: string;
   labels: Readonly<Record<string, readonly [n: string, short: string]>>;
 }
-const APP_BLOCKS: BlockVariant = { shift: 0, card: "app", methodOpen: true, termBase: "", labels: {} };
+const APP_BLOCKS: BlockVariant = { shift: 0, card: "app", methodOpen: true, compact: false, termBase: "", labels: {} };
 const BlockContext = createContext<BlockVariant>(APP_BLOCKS);
 
 export function LandingBlocks({
@@ -30,10 +32,17 @@ export function LandingBlocks({
   children: ReactNode;
 }) {
   return (
-    <BlockContext.Provider value={{ shift: 1, card: "landing", methodOpen: false, termBase: "/topics", labels }}>
+    <BlockContext.Provider value={{ shift: 1, card: "landing", methodOpen: false, compact: true, termBase: "/topics", labels }}>
       {children}
     </BlockContext.Provider>
   );
+}
+
+// Trang app có "Method and limits" thu gọn sẵn (ADR-0043 quyết định 1, Thy 2026-12-15: chỉ /rag-pipeline — đo lớp mặc định
+// 2026-12-15: 12 400 từ khi mở → 6 426 khi đóng; các trang app khác chỉ thêm ~600–1 350 nên giữ mở). Mọi thứ khác như trang app
+export function MethodClosed({ children }: { children: ReactNode }) {
+  const variant = useContext(BlockContext);
+  return <BlockContext.Provider value={{ ...variant, methodOpen: false }}>{children}</BlockContext.Provider>;
 }
 
 // Tiêu đề theo cấp của trang app (2 = khối, 3 = mục, 4 = hộp con); trong `LandingBlocks` tag tự lùi 1 cấp nên vai
@@ -636,18 +645,29 @@ export function Answer({ children }: { children: ReactNode }) {
 export function AnswerRow({
   answer,
   pointsTitle = "What to know",
-  points,
+  points: allPoints,
+  landingKeep,
+  landingNumbers = false,
   extra,
-  keyNumbers,
+  keyNumbers: allNumbers,
   below,
 }: {
   answer: ReactNode;
   pointsTitle?: string;
   points?: ReactNode[];
+  // Bản gọn của landing (X9, ADR-0043): chỉ số các gạch giữ lại — câu giới hạn bắt buộc ở lớp chính; thiếu = giữ hết
+  landingKeep?: readonly number[];
+  // Bản gọn vẫn giữ hộp Key numbers khi ghi chú của hộp mang câu bắt buộc ở lớp chính (VD cảnh báo seed + n của 2 ARI,
+  // UI-0035-ari-n — code-reviewer 2026-12-15)
+  landingNumbers?: boolean;
   extra?: ReactNode;
   keyNumbers?: KeyNumber[];
   below?: ReactNode; // khối dài trải hết bề rộng dưới 2 cột — không kéo cột trái dài hơn hộp số
 }) {
+  // Bản gọn: không hộp Key numbers (số chính đã ở câu trả lời; đủ bộ ở trang app qua đường dẫn của khối)
+  const { compact } = useContext(BlockContext);
+  const points = compact && landingKeep && allPoints ? allPoints.filter((_, i) => landingKeep.includes(i)) : allPoints;
+  const keyNumbers = compact && !landingNumbers ? undefined : allNumbers;
   const hasPoints = points !== undefined && points.some((p) => p !== null && p !== false && p !== "");
   const hasNumbers = keyNumbers !== undefined && keyNumbers.length > 0;
   return (
@@ -736,7 +756,7 @@ export interface MethodStep {
   formula?: string | string[]; // mảng = mỗi phương trình 1 dòng
 }
 
-// "Method and limits" — một mục h3 của khối, MỞ SẴN; nút thu gọn trông rõ là nút (viền + nền +
+// "Method and limits" — một mục h3 của khối, mở sẵn trên trang app (trừ `MethodClosed`); nút thu gọn trông rõ là nút (viền + nền +
 // chevron, 44px). Cách tính (từng bước, có công thức) rồi giới hạn, xếp dọc.
 export function MethodSection({
   steps,
@@ -747,13 +767,16 @@ export function MethodSection({
   limits: ReactNode[];
   more?: ReactNode; // link tới phần công thức đầy đủ của trang
 }) {
-  // App: mở sẵn; landing: thu gọn sẵn (X5) — nút và nội dung giữ nguyên (C3, N1–N2)
+  // App: mở sẵn; landing (X5) + `MethodClosed`: thu gọn sẵn — nút và nội dung giữ nguyên (C3, N1–N2). Câu ghi chú
+  // chung cũ lặp 24 lần trên 5 trang (312 từ) đã bỏ (ADR-0043): tiêu đề đã nói đúng ý đó. Khi đóng, dòng ghi chú là
+  // tên các mục ("Covers:", không "Steps:" — vài hộp liệt kê luật / phương án, không phải bước nối tiếp): người đọc
+  // biết trong hộp có gì trước khi bấm, không thêm câu mới phải viết
   const { methodOpen } = useContext(BlockContext);
   const [open, setOpen] = useState(methodOpen);
   return (
     <SubSection
       title="Method and limits"
-      note="How the numbers in this block are computed, and what they cannot tell."
+      note={open ? undefined : `Covers: ${steps.map((step) => step.title).join(" · ")}`}
       action={
         <ActionButton onClick={() => setOpen((value) => !value)} aria-expanded={open}>
           <CaretDown
