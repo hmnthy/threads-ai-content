@@ -67,10 +67,11 @@ export function TopicEngagementPanel({ data, noun }: { data: LandingData; noun: 
 
   const anyFlagged = data.topics.some((t) => t.stats.insufficient_data);
   const names = (list: TopicView[]) => andList(list.map((t) => t.name));
-  // "9 topics ×" chỉ khi họ đúng bằng số topic × 3 chỉ số (helper chung `familyBreakdown`)
+  // "9 topics ×" chỉ khi họ đúng bằng số topic × 3 chỉ số (helper chung `familyBreakdown`). Giữ tên 3 tỉ lệ: landing
+  // không có chỗ nào khác nói "3 rates" là gì (ADR-0043, C-S19)
   const familyBreakdown =
     tests && holmBreakdown(tests, data.topics.length)
-      ? `: ${data.topics.length} topics × 3 rates (engagement, share and conversation rate)`
+      ? `: ${data.topics.length} topics × 3 rates (engagement, share and conversation)`
       : "";
   // ADR-0024: kết quả đạt p Holm vẫn chỉ là gợi ý (luật bền chốt ở ADR-0036, chưa áp) — "for now
   // … stands out", tên topic đặt sau dấu hai chấm; không câu khẳng định kiểu "posts on X tend to …"
@@ -209,16 +210,18 @@ function AppEngagementPanel({
           anyStanding
             ? `This is a lead, not a finding: it holds for the current topics, which are re-clustered as new ${noun.many} arrive.`
             : null,
-          `Each topic is compared with **every other ${noun.one}**, unclustered ones included, not with the channel median; the dashed line on the chart marks that median as a reference only.`,
+          `Each topic is compared with **every other ${noun.one}**, unclustered ones included, not with the channel median (dashed line, reference only).`,
           // Chuyển từ ghi chú hộp Key numbers (ux-reviewer N12: 3 ý dồn trong 1 ghi chú 13px) — UI-0011-excluded
           data.channel.excluded > 0
             ? `${data.channel.excluded} of ${count(data.channel.total)} excluded: no views recorded${
                 data.sameExcludedPosts ? " (the same ones have no text, so they are in no topic)" : ""
               }.`
             : null,
-          anyStanding ? `p-values are Holm-corrected across all ${family} tests${familyBreakdown}.` : null,
-          tests.computedAt ? `Tests ran ${testTimes(tests.computedAt, tests.snapshotAsOf)}.` : null,
-          `The medians and dots (one per ${noun.one}) use the latest data.`,
+          anyStanding ? `p-values are Holm-corrected across ${family} tests${familyBreakdown}.` : null,
+          // Một gạch cho 2 mốc (mẫu UI-0023-stale-tests); "(one per content unit)" đã ở chú giải "Marks on the chart"
+          tests.computedAt
+            ? `Tests ran ${testTimes(tests.computedAt, tests.snapshotAsOf)}; medians and dots use the latest data.`
+            : "The medians and dots use the latest data.",
         ];
 
   // Dòng đọc khi hover/focus: mỗi ý 1 dòng (ux-reviewer S4), không thay chú giải (S5)
@@ -312,7 +315,7 @@ function AppEngagementPanel({
       n="03"
       short={sectionShort("engagement")}
       title={APP_QUESTION}
-      purpose="Tests whether any topic's content units get a different engagement rate from the rest of the channel, with the evidence for every topic."
+      purpose="Tests each topic's engagement rate against the rest of the channel."
     >
       <AnswerRow
         answer={shownAnswer}
@@ -329,10 +332,11 @@ function AppEngagementPanel({
         }
         points={points}
         // Bản gọn của landing (X9, ADR-0043): khi có kết quả test giữ "lead, not a finding"
-        // (UI-0024-exploratory-comparisons), "so với mọi content unit khác, không so với median" (đường median vẫn vẽ)
-        // và dòng excluded (UI-0011-excluded) — code-reviewer + content-editor 2026-12-15. Các câu trạng thái (chưa
-        // chạy / cũ) đều là giới hạn → giữ hết
-        landingKeep={tests && !tests.stale ? [0, 1, 2] : undefined}
+        // (UI-0024-exploratory-comparisons), "so với mọi content unit khác, không so với median" (đường median vẫn vẽ),
+        // dòng excluded (UI-0011-excluded) — code-reviewer + content-editor 2026-12-15 — và dòng Holm nêu cỡ họ (landing
+        // chỉ vẽ 11 dòng engagement, họ Holm = mọi topic × 3 tỉ lệ; Thy chọn (a) 2026-12-15). Chỉ số theo mảng gốc kể
+        // cả phần tử null. Các câu trạng thái (chưa chạy / cũ) đều là giới hạn → giữ hết
+        landingKeep={tests && !tests.stale ? [0, 1, 2, 3] : undefined}
         keyNumbers={[
           // Một kết quả thống kê = một dòng (ADR-0030 K5): median kênh là số, IQR + n + phần bị loại ở ghi chú. n cùng
           // tập với `channel.stats.n` (cả unit không chữ / đăng sau lần gom cụm) — UI-0011-excluded
@@ -367,8 +371,8 @@ function AppEngagementPanel({
         title={`Engagement rate of every ${noun.one}, by topic`}
         note={
           <>
-            Each row is one topic: its dots, its middle half and median, then the test against the rest of the
-            channel. Hover or focus a row to read it in full · <TermLink term="rates">how the rate is computed</TermLink>
+            One row per topic, with its test against the rest of the channel. Hover or focus a row to read it in
+            full · <TermLink term="rates">how the rate is computed</TermLink>
           </>
         }
       >
@@ -603,7 +607,8 @@ function AppEngagementPanel({
           {
             title: "Decide",
             plain: tests
-              ? `A topic is named in the answer only when its corrected p is below ${alpha} and it has at least ${minPosts} ${noun.many} with recorded views. Medians only describe.`
+              ? // Ngưỡng n áp cho CẢ topic lẫn phần còn lại: min(n_topic, n_rest) (src/analysis/significance.py, testVerdict)
+                `A topic is named in the answer only when its corrected p is below ${alpha} and both the topic and the rest have at least ${minPosts} ${noun.many} with recorded views. Medians only describe.`
               : `A higher median is a description, not a tested difference.`,
           },
         ]}
@@ -611,8 +616,16 @@ function AppEngagementPanel({
           tests
             ? [
                 "Every comparison is **exploratory**: it depends on where the topic boundaries fall.",
-                `Topics are re-clustered daily with a fixed seed; a few new ${noun.many} or another seed can redraw them, and earlier results have appeared and disappeared.`,
-                "A result becomes a finding only after it passes **a stability rule across random seeds**, fixed in advance. The rule was applied once, to the topics of Nov 4, 2026: no topic stood out that day, so none passed. It has not been applied to the current topics.",
+                // Bản ngắn (ADR-0043 W2): bản đầy đủ ở khối Stability + mục "Lead vs finding"; câu "appeared and
+                // disappeared" nay ở gạch đầu khối Stability (lớp mặc định cả landing)
+                <>
+                  A finding must pass <strong className="font-semibold text-text-primary">a stability rule</strong> fixed
+                  in advance, not yet applied to the current topics (see{" "}
+                  <a href="#stability" className="font-medium text-amber-700 underline underline-offset-4">
+                    Stability
+                  </a>
+                  ).
+                </>,
                 `The “stood out in” column is a record, not that rule. It counts the ${tests.history ? `${tests.history.clusterings_compared} ${tests.history.clusterings_compared === 1 ? "clustering" : "clusterings"}` : "clusterings"}${tests.history?.since ? ` tested since ${parisDate(tests.history.since)}` : ""}, leaving out those that gave a topic too few ${noun.many} to test.`,
                 `The clusterings share most of their ${noun.many}, so they are not independent tests. After a merge or split, a topic may count as new and its count starts again.`,
                 "A topic that stood out both ways shows the direction of its current δ, or, while tests are hidden, the direction it stood out in more often.",

@@ -1310,3 +1310,15 @@ pattern = 'Method and limits"? mở sẵn'
 why = "Từ ADR-0043: /rag-pipeline thu gọn sẵn 'Method and limits' (trang app khác vẫn mở sẵn)"
 fix = "Ghi 'Method and limits; trang này thu gọn sẵn — ADR-0043'"
 paths = ["src/dashboard/src/components/RagPipelineView.tsx", "src/dashboard/src/components/Rag*.tsx", "src/dashboard/src/lib/rag*.ts", "src/dashboard/src/app/(app)/rag-pipeline/**"]
+
+[[forbid]]
+id = "ADR0043-seed-always-same"
+adr = "0043"
+# Lượt 2 ADR-0043 (2026-12-15): câu "seed cố định nên trang LUÔN ra cùng số" sai — topic gom cụm lại mỗi ngày, seed cố
+# định chỉ bảo đảm CÙNG DỮ LIỆU ra cùng kết quả. Lỗi gặp lần 3 (audit 2026-12-14 P3, bảng so topic, thuật ngữ "Random
+# seed") → luật máy. Ca miss là câu đúng cùng từ khoá ("the same data always give the same").
+# Test hit/miss: tests/scripts/test_consistency.py
+pattern = 'seed[^.]*?(?<!same data )\balways (?:shows?|gives?) the same'
+why = "Seed cố định chỉ cho cùng kết quả trên cùng dữ liệu; topic gom cụm lại mỗi ngày nên số trên trang vẫn đổi"
+fix = "Viết 'the seed is fixed, so the same data give the same …'"
+paths = ["src/**", "docs/claude/**", "README*.md"]

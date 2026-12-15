@@ -198,7 +198,8 @@ export function PostingTimeHeatmap({
   };
   const hourRange = range(hourCells);
   const dayRange = range(weekdayCells);
-  // Ngưỡng nói bằng chữ ngay trong câu (copy-reviewer lượt 3: "readable" dùng trước khi định nghĩa); câu ngắn, 1 ý
+  // Ngưỡng nói bằng chữ ngay trong câu (copy-reviewer lượt 3: "readable" dùng trước khi định nghĩa); câu ngắn, 1 ý.
+  // Riêng câu ngày nhánh khoảng: có câu giờ đứng trước thì câu ngày nêu lại ngưỡng (copy-reviewer vòng 1: "Such weekdays" mơ hồ) (2026-12-15)
   const enough = minPosts === null ? "enough content units" : `at least ${minPosts} content units`;
   const clockName = clockLabel.replace(/ time$/, "");
   const hourSentence = !hourRange
@@ -214,7 +215,9 @@ export function PostingTimeHeatmap({
       ? `Only one weekday has ${enough}; its median is ${dayRange.lo}.`
       : dayRange.same
         ? `The ${dayRange.count} weekdays with ${enough} all have a median of ${dayRange.lo}.`
-        : `Across weekdays with ${enough}, the range is ${dayRange.lo} to ${dayRange.hi}.`;
+        : hourSentence
+          ? `Weekdays with ${enough} have medians from ${dayRange.lo} to ${dayRange.hi}.`
+          : `Across weekdays with ${enough}, the range is ${dayRange.lo} to ${dayRange.hi}.`;
   const hasGap = [hourRange, dayRange].some((r) => r !== null && r.count > 1 && !r.same);
   const answer =
     hourRange === null && dayRange === null
@@ -225,16 +228,15 @@ export function PostingTimeHeatmap({
       <AnswerRow
         answer={answer}
         points={[
-          "Each cell shows the **median engagement rate** (%) of the content units published in that hour or on that weekday, rounded to one decimal.",
-          "Below it, **n** is how many content units that median rests on; the table gives two decimals.",
-          `Cells with ${tooFew} are **hatched** instead of coloured; their median appears only in the hover text and the table below.`,
+          "Each cell shows the **median engagement rate** (%) of the content units published in that hour or on that weekday, to one decimal; **n** below it is their count.",
+          `Cells with ${tooFew} are **hatched**; their median is only in the hover text and the table.`,
           // Chuỗi chuẩn UI-0011-excluded
-          excludedNoViews > 0 ? `${excludedNoViews} of ${totalUnits} excluded: no views recorded; they are in no cell.` : null,
+          excludedNoViews > 0 ? `${excludedNoViews} of ${totalUnits} excluded: no views recorded.` : null,
         ]}
       />
       <SubSection
         title={`Engagement rate by posting time (${clockLabel})`}
-        note="Switch the clock to read the same content units in the other time zone."
+        note="Same content units on either clock."
         action={
           <ToggleGroup
             label="Clock"
@@ -353,16 +355,15 @@ export function PostingTimeHeatmap({
           },
           {
             title: "Median per cell",
-            plain: "The cell shows the median engagement rate of its content units, with the middle half (IQR) and n in the hover text and the table.",
+            plain: "The median engagement rate of the cell's content units.",
             formula: [
-              "engagement rate = (likes + replies + reposts + quotes) ÷ views × 100",
               "cell value = median{ engagement rate of the cell's content units }",
               "n = their count",
             ],
           },
           {
             title: "Readable cells",
-            plain: `A cell is readable (coloured, and counted in the ranges at the top of this section) only when it rests on ${minPosts === null ? "enough" : `at least ${minPosts}`} content units, the same minimum every comparison on this dashboard uses. The colour scale runs only across those cells.`,
+            plain: `A cell is readable (coloured, and counted in the answer's ranges) only with ${minPosts === null ? "enough" : `at least ${minPosts}`} content units, the minimum every comparison on this dashboard uses. The colour scale spans only those cells.`,
             // 3 nhánh khớp `cellStyle` + chú giải: ô n = 0 nền `--bg-sunken` (gần trắng — "plain", không gọi "grey"
             // vì ô sọc mới trông xám), không sọc, không ghi n ("no n")
             formula:
@@ -372,7 +373,6 @@ export function PostingTimeHeatmap({
           },
         ]}
         limits={[
-          "**Descriptive only**: differences between hours or weekdays have not been tested.",
           "Posting time overlaps with topic, so a cell can reflect what was posted rather than when.",
           "No cell is a recommended time to post.",
         ]}

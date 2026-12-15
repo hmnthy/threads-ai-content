@@ -694,7 +694,7 @@ export function AnswerRow({
   );
 }
 
-// Link tới định nghĩa trong phần "How every number on this page is computed"
+// Link tới định nghĩa trong bảng thuật ngữ của trang ("How every number on this page is computed")
 // `tall`: vùng chạm cao 24px khi link đứng sát link khác (VD 2 link xếp chồng trong header bảng — WCAG 2.5.8)
 export function TermLink({ term, children, tall = false }: { term: string; children: ReactNode; tall?: boolean }) {
   const { termBase } = useContext(BlockContext);

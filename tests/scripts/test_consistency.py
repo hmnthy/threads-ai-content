@@ -1802,6 +1802,13 @@ LEARNED_RULES = [
         "// numbers → bằng chứng → Method and limits mở sẵn), chỉ component có sẵn của AppBlock.",
         "// bằng chứng → Method and limits; trang này thu gọn sẵn — ADR-0043).",
     ),
+    # ADR-0043: seed cố định chỉ bảo đảm cùng dữ liệu ra cùng số; ca miss là câu đúng cùng từ khoá
+    (
+        "ADR0043-seed-always-same",
+        "src/dashboard/src/components/TopicComparisonTable.tsx",
+        '"p-values: the seed is fixed so the page always shows the same numbers.",',
+        '"p-values: the seed is fixed, so the same data always give the same p-values.",',
+    ),
 ]
 
 

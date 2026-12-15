@@ -99,7 +99,8 @@ function PageIntro({ data, units }: { data: LandingData; units: ContentUnit[] })
         label: "with text, in the latest clustering run",
         note:
           noText > 0
-            ? `${noText} have no text to embed (for example, a repost with no caption)${data.sameExcludedPosts ? "; the same ones have no recorded views either" : ""}.`
+            ? // Không nhắc "cũng không có views": dòng excluded khối 03 đã nói (UI-0011-excluded, ADR-0043 W2)
+              `${noText} have no text to embed (for example, a repost with no caption).`
             : "Every content unit has text.",
         term: "embedding",
         share: { part: run.n_units, whole: total, of: count(total) },
@@ -119,18 +120,17 @@ function PageIntro({ data, units }: { data: LandingData; units: ContentUnit[] })
       n="01"
       short={sectionShort("intro")}
       title="How to read this page"
-      purpose="Defines the unit every number counts, and how each block below is organised."
+      purpose="Defines the unit every number counts."
     >
       <AnswerRow
         answer="Every count and rate on this page is about content units: one post as published, plus the follow-up parts its author added in the same thread."
         points={[
           "**Comments are left out**, including the author's own replies to followers, so topics reflect what was published, not the conversation under it.",
           "**Rates are per 100 views of the opening post**: engagement counts likes, replies, reposts and quotes; share counts reposts and quotes; conversation counts replies.",
-          "Each block below asks **one question**, answers it in one line, then shows the evidence and, open underneath, the method and its limits.",
           <>
-            Every term and formula is defined in the last block,{" "}
+            Every term and formula is defined in{" "}
             <a href="#terms" className="font-medium text-amber-700 underline underline-offset-4">
-              How every number on this page is computed
+              the last block
             </a>
             .
           </>,
@@ -179,7 +179,7 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
       n="02"
       short={sectionShort("topics")}
       title="What does the channel write about?"
-      purpose="Groups the content units into topics from their text alone, then shows each topic's words, its most typical content units and where it sits on the map."
+      purpose="Groups the content units into topics from their text alone."
     >
       <AnswerRow
         answer={
@@ -191,10 +191,10 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
         }
         points={[
           "Topics are found from the **text alone** (no predefined categories, no views or interactions), so comparing their engagement afterwards is not circular.",
-          "Content units that fit no topic are **kept apart as unclustered**, not forced into the nearest topic.",
-          "**Select a topic** to see its keywords, its most typical content units and where it sits on the map.",
         ]}
-        // Bản gọn của landing (X9, ADR-0043): giữ lý do phương pháp "text alone"; 2 gạch sau lặp chú thích danh sách
+        // Bản gọn của landing (X9, ADR-0043): giữ lý do phương pháp "text alone" (nay là gạch duy nhất; giữ prop
+        // tường minh để gạch thêm sau này không tự lên landing). "Unclustered" nói ở ghi chú Key numbers, cách chọn topic
+        // ở chú thích bản đồ (ADR-0043 W2)
         landingKeep={[0]}
         keyNumbers={
           run
@@ -203,12 +203,14 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
                   value: `${run.n_clusters}`,
                   label: "topics",
                   note: `Groups of similar texts found by a density-based clustering method (HDBSCAN); each needs at least ${param("hdbscan_min_cluster_size", "a minimum number of")} content units.`,
-                  term: "topic",
+                  // Mục thuật ngữ "Topic" đã bỏ (lặp mục HDBSCAN — ADR-0043 W2) → link thẳng tới HDBSCAN
+                  term: "hdbscan",
                 },
                 {
                   value: count(unclustered),
                   label: "unclustered",
-                  note: "No dense group around them, so they are kept apart.",
+                  // Câu thứ 2 chuyển từ hàng "Unclustered share" của bảng "Measures …" đã bỏ (ADR-0043 W2)
+                  note: "No dense group around them; none is forced into a topic. A high share can mean one-off subjects or strict topic boundaries; this page does not tell the two apart.",
                   term: "hdbscan",
                   share: { part: unclustered, whole: inRun, of: `the ${count(inRun)} in the latest run` },
                 },
@@ -219,7 +221,7 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
 
       <SubSection
         title="Topics and their map"
-        note="Each colour is one topic. Select a topic in the list to highlight it on the map and open its profile below."
+        note="Each colour is one topic. Select one to highlight it and open its profile below."
       >
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div className="flex flex-col gap-3">
@@ -327,6 +329,11 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
             plain: `HDBSCAN groups content units that sit densely together, with at least ${param("hdbscan_min_cluster_size", "a minimum number of content units")} per topic${run?.params.cluster_selection_method === "leaf" ? '; the "leaf" setting keeps the finest groups' : ""}. The rest are unclustered.`,
             formula: "d_mreach(a, b) = max( core(a), core(b), d(a, b) )",
           },
+          // Chuyển từ Method khối Stability (số này chỉ hiện ở Key numbers khối này — Thy 2026-12-15, ADR-0043 W2)
+          {
+            title: "Unclustered share",
+            plain: "Unclustered content units divided by all content units in the run.",
+          },
           {
             title: "Profile",
             plain: "Each topic's centre is the average direction of its vectors; similarity to centre ranks its content units, most typical first. Keywords are words frequent in the topic but rare elsewhere.",
@@ -338,10 +345,7 @@ export function TopicProfilePanel({ data, units, full = true }: { data: LandingD
           },
         ]}
         limits={[
-          "Clustering sees **only the text**, never views or interactions.",
           "Names are written by Claude and **can be wrong at the edges** of a topic.",
-          "A topic is renamed only when it is new, was split or merged, has drifted away from its original content, or was named with an older version of the naming prompt or model.",
-          "UMAP keeps neighbours, not global distances, so far-apart topics are not necessarily more different.",
           "Another UMAP seed can draw the topics differently. This was measured once, not on the current topics (see the stability block below).",
         ]}
         more={
@@ -374,7 +378,7 @@ function TopicProfile({
     {
       value: count(n),
       label: "content units in this topic",
-      term: "topic",
+      term: "hdbscan",
       share: { part: n, whole: inRun, of: `the ${count(inRun)} in the latest run` },
     },
     selected.stats.n > 0
@@ -441,7 +445,7 @@ function TopicProfile({
             <Bullets
               tone="muted"
               items={[
-                `Shown in the original language (mostly Vietnamese, some French). The keywords are not translated; the topic name, “${selected.name}”, says in English what they are about.`,
+                "Original language (mostly Vietnamese, some French), not translated; the English topic name says what they are about.",
               ]}
             />
           </div>
@@ -535,7 +539,7 @@ function UnitTable({
       <Bullets
         tone="muted"
         items={[
-          "Each row gives the English topic name first, then the first line as written (original language). Unclustered rows have no English summary yet.",
+          "Unclustered rows have no English topic name.",
           "Parts: how many posts make up the content unit (the opening post plus its follow-ups).",
           "Engagement rate: the opening post's rate in the latest data.",
         ]}
@@ -639,43 +643,21 @@ export function StabilityPanel({ data }: { data: LandingData }) {
   const nRun = unitsOf(run?.n_units);
   // Câu trả lời không tự đặt ngưỡng "ổn định" (UI-0004-ari-two-ways, ADR-0024): luật bền chốt ở ADR-0036, chưa áp
   // → mọi phép so là gợi ý. Không suy "cùng cách chia" từ ARI = 1: ARI chỉ tính trên unit có mặt ở
-  // cả 2 lần (ADR-0024 bằng chứng 1, .claude/rules/pipeline-db.md)
-  const rows: { name: React.ReactNode; value: string; meaning: string; missing?: boolean }[] = run
-    ? [
-        {
-          name: <TermLink term="ari">ARI, content units with a topic in both runs</TermLink>,
-          value: fmt(run.ari_clustered_only),
-          meaning:
-            run.ari_clustered_only === null
-              ? "Not computed: no previous run, or fewer than 2 content units to compare."
-              : `Do the content units that had a topic both times stay grouped the same way? 1 = identical grouping, about 0 = chance.${nClustered ? ` Computed on the ${nClustered} with a topic in both runs.` : ""}`,
-          missing: run.ari_clustered_only === null,
-        },
-        {
-          name: <TermLink term="ari">ARI, unclustered counted as one group</TermLink>,
-          value: fmt(run.ari_vs_previous),
-          meaning:
-            run.ari_vs_previous === null
-              ? "Not computed: no previous run, or fewer than 2 content units to compare."
-              : `Same question, counting moves into and out of the unclustered group as changes too.${nCommon ? ` Computed on the ${nCommon} present in both runs.` : ""}`,
-          missing: run.ari_vs_previous === null,
-        },
-        {
-          name: <TermLink term="dbcv">DBCV (density-based clustering validation)</TermLink>,
-          value: run.dbcv === null ? "—" : run.dbcv.toFixed(3),
-          meaning:
-            run.dbcv === null
-              ? "Not computed: fewer than 2 topics."
-              : `From −1 to 1: higher means denser topics, better separated. There is no standard pass mark, and this page shows only the latest run.${nRun ? ` Weighted over all ${nRun} of this run, unclustered included, so a large unclustered share pulls it toward 0.` : ""}`,
-          missing: run.dbcv === null,
-        },
-        {
-          name: <TermLink term="hdbscan">Unclustered share</TermLink>,
-          value: `${count(run.n_noise)} of ${count(run.n_units)} (${share(run.n_noise, run.n_units)})`,
-          meaning: `Content units that fit no dense group. A high share can mean one-off subjects or strict topic boundaries (each topic needs at least ${run.params.hdbscan_min_cluster_size ?? "a minimum number of"} content units); this page does not tell the two apart.`,
-        },
-      ]
-    : [];
+  // cả 2 lần (ADR-0024 bằng chứng 1, .claude/rules/pipeline-db.md).
+  // Bảng "Measures of the latest clustering run" đã bỏ (ADR-0043 W2: lặp Key numbers cùng khối) → câu "Not computed"
+  // khi ARI / DBCV null nay nằm ở ghi chú Key numbers (UI-0004-ari-two-ways)
+  const notComputedAri = "Not computed: no previous run, or fewer than 2 content units to compare.";
+  // Cảnh báo seed chỉ khi ARI làm tròn = "1.00" VÀ lần chạy không có content unit mới (ari_n_common = n_units):
+  // cùng seed + cùng đầu vào thì 1.00 chỉ là lặp lại được; có bài mới mà vẫn 1.00 thì câu này sai (ml-review-nlp W1).
+  // ari_n_common null (không lưu bảng chuyển) → ẩn câu
+  const seedNote = (ari: number | null | undefined) =>
+    run != null &&
+    run.params.umap_random_state != null &&
+    fmt(ari) === "1.00" &&
+    run.ari_n_common != null &&
+    run.ari_n_common === run.n_units
+      ? " Same seed every run, so 1.00 shows reproducibility, not stability."
+      : "";
 
   return (
     <Section
@@ -683,23 +665,29 @@ export function StabilityPanel({ data }: { data: LandingData }) {
       n="05"
       short={sectionShort("stability")}
       title="How stable are these topics?"
-      purpose="Shows how much the topics changed since the previous run and how well separated they are, which limits how far any result above can be trusted."
+      purpose="Shows how much the topics change between runs and how well separated they are, which limits how far any result above can be trusted."
     >
       <AnswerRow
         answer="A topic that stands out on this page is at most a lead, not a finding: the current topics have not been rerun with other random seeds. The one check so far, on the topics of Nov 4, 2026, produced no finding."
         points={[
-          "New content units can **re-draw the topic boundaries** every day.",
-          "Test results have appeared and disappeared as the boundaries moved.",
-          history && history.clusterings_compared > 0
-            ? `Since ${history.since ? parisDate(history.since) : "the first test"}, the tests have run on ${history.clusterings_compared} different ${history.clusterings_compared === 1 ? "clustering" : "clusterings"} of the content units (daily runs that gave exactly the same grouping count once).`
-            : null,
-          "The rule a lead must pass is **fixed in advance**: it must stand out again, in the same direction, in at least 75 of 100 reruns with other random seeds and 3% of content units left out at random.",
+          "New content units can **re-draw the topic boundaries** every day; test results have appeared and disappeared as the boundaries moved.",
+          "**Fixed in advance**: a lead must stand out again, in the same direction, in at least 75 of 100 reruns (other seeds, 3% of content units left out at random).",
           "On the topics of Nov 4, 2026, no topic stood out to begin with. Across the reruns, the most often any topic stood out the same way (same rate, same direction) was 9 of 100, far below 75.",
         ]}
-        // Bản gọn của landing (X9, ADR-0043): giữ luật chốt trước + kết quả lần kiểm duy nhất (bằng chứng chính);
-        // 3 gạch đầu lặp ý của khối topic so với kênh
-        landingKeep={[3, 4]}
+        // Bản gọn của landing (X9, ADR-0043; Thy chọn (a) 2026-12-15): giữ cả 3 gạch — ranh giới vẽ lại + kết quả test
+        // đã xuất hiện rồi biến mất (bằng chứng thực nghiệm của "lead" ở lớp mặc định), luật chốt trước, kết quả lần kiểm
+        // Nov 4. Giữ prop tường minh để gạch thêm sau này không tự lên landing. Số clustering đã kiểm nằm ở Key numbers
+        landingKeep={[0, 1, 2]}
         landingNumbers
+        // Mốc giờ của lần gom cụm ngay trong khối (landing từng ghi "clustered … Paris time" ở Proof — promise-audit
+        // 2026-11-02, gói 3); cùng kiểu câu với mốc kiểm định. Hiện cả /topics và landing
+        extra={
+          run ? (
+            <p className={`m-0 ${TYPE.note}`}>
+              Clustered on {testTimes(run.run_at, null)}{nRun ? `, from the ${nRun} that had text when it ran` : ""}.
+            </p>
+          ) : null
+        }
         keyNumbers={
           run
             ? [
@@ -710,31 +698,32 @@ export function StabilityPanel({ data }: { data: LandingData }) {
                   label: "ARI vs the previous run, topics only",
                   // Cảnh báo seed ở lớp đầu (Thy 2026-11-01): cùng seed thì 1.00 là lặp lại được, chưa phải bền.
                   // So trên số đã làm tròn: 0.996 cũng hiện "1.00" và cũng cần câu này (code-reviewer)
-                  note: `On ${nClustered ? `the ${nClustered}` : "content units"} with a topic in both runs. 1 = identical grouping.${
-                    run.params.umap_random_state != null && fmt(run.ari_clustered_only) === "1.00"
-                      ? " Same seed every run, so 1.00 shows reproducibility, not stability."
-                      : ""
-                  }`,
+                  note:
+                    run.ari_clustered_only === null
+                      ? notComputedAri
+                      : `On ${nClustered ? `the ${nClustered}` : "content units"} with a topic in both runs. 1 = identical grouping, about 0 = chance.${seedNote(run.ari_clustered_only)}`,
                   term: "ari",
                 },
                 {
                   value: fmt(run.ari_vs_previous),
                   label: "ARI vs the previous run, all content units",
                   // Cùng cảnh báo seed với ô trên: số này cũng 1.00 khi dữ liệu không đổi (copy-reviewer 2026-11-02)
-                  note: `On ${nCommon ? `the ${nCommon}` : "content units"} present in both runs. Moves into or out of unclustered count as changes.${
-                    run.params.umap_random_state != null && fmt(run.ari_vs_previous) === "1.00"
-                      ? " Same seed every run, so 1.00 shows reproducibility, not stability."
-                      : ""
-                  }`,
+                  note:
+                    run.ari_vs_previous === null
+                      ? notComputedAri
+                      : `On ${nCommon ? `the ${nCommon}` : "content units"} present in both runs. Moves into or out of unclustered count as changes.${seedNote(run.ari_vs_previous)}`,
                   term: "ari",
                 },
                 {
                   value: run.dbcv === null ? "—" : run.dbcv.toFixed(3),
                   label: "DBCV of this run",
-                  note: `From −1 to 1, higher = better separated topics.${
-                    // bài unclustered chỉ vào mẫu số của trọng số |t|/n → kéo DBCV về 0 (xuống khi dương)
-                    nRun ? ` Weighted over all ${nRun}; the ${count(run.n_noise)} unclustered pull it toward 0.` : ""
-                  }`,
+                  note:
+                    run.dbcv === null
+                      ? "Not computed: fewer than 2 topics."
+                      : `From −1 to 1, higher = better separated topics; no standard pass mark.${
+                          // bài unclustered chỉ vào mẫu số của trọng số |t|/n → kéo DBCV về 0 (xuống khi dương)
+                          nRun ? ` Weighted over all ${nRun}; the ${count(run.n_noise)} unclustered pull it toward 0.` : ""
+                        }`,
                   term: "dbcv",
                 },
                 ...(history && history.clusterings_compared > 0
@@ -752,50 +741,6 @@ export function StabilityPanel({ data }: { data: LandingData }) {
         }
       />
 
-      {run ? (
-        <div className="flex flex-col gap-3 border-t border-border-hairline pt-7">
-          <div className="flex flex-col gap-1">
-            <H level={3} className={TYPE.h3}>Measures of the latest clustering run</H>
-            {/* Mốc giờ của lần gom cụm ngay trong khối (landing từng ghi "clustered … Paris time" ở Proof — promise-audit
-                2026-11-02, gói 3); cùng kiểu câu với mốc kiểm định */}
-            <p className={`m-0 ${TYPE.note}`}>
-              Clustered on {testTimes(run.run_at, null)}{nRun ? `, from the ${nRun} that had text when it ran` : ""}.
-            </p>
-          </div>
-          {/* 1 lưới chung cho mọi hàng (subgrid) — cột giá trị và cột nghĩa thẳng hàng từ trên xuống */}
-          <dl className="m-0 flex flex-col md:grid md:grid-cols-[max-content_max-content_minmax(0,1fr)] md:gap-x-8">
-            {rows.map((row, i) => (
-              <div
-                key={i}
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 border-b border-bg-surface py-3 md:col-span-3 md:grid-cols-subgrid"
-              >
-                <dt className={`text-[15px] font-semibold ${row.missing ? "text-text-muted" : "text-text-primary"}`}>{row.name}</dt>
-                <dd className={`m-0 text-right md:text-left ${TYPE.mono} font-medium ${row.missing ? "text-text-muted" : "text-text-primary"}`}>
-                  {row.value}
-                </dd>
-                <dd className="col-span-2 m-0 text-[13px] leading-[1.55] text-text-secondary md:col-span-1">{row.meaning}</dd>
-              </div>
-            ))}
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 py-3 md:col-span-3 md:grid-cols-subgrid">
-              <dt className="text-[15px] font-semibold text-text-primary">
-                <TermLink term="seed">Stability across random seeds</TermLink>
-              </dt>
-              <dd className="m-0 text-right md:text-left">
-                {/* Nền xám: chữ text-secondary, không muted (muted chỉ đạt 4.34:1 trên nền này) */}
-                <span className="rounded-full border border-border-hairline bg-bg-surface px-2.5 py-[3px] text-[12px] font-medium leading-[1.5] text-text-secondary">
-                  not on this run
-                </span>
-              </dd>
-              <dd className="col-span-2 m-0 text-[13px] leading-[1.55] text-text-secondary md:col-span-1">
-                Re-clustering the content units with other seeds, a few left out each time, measures how much the topics depend on chance and on small changes in the data.
-                A result becomes a finding only if it passes a <TermLink term="lead">rule fixed in advance</TermLink> on those reruns.
-                The reruns were done once, on the topics of Nov 4, 2026, not on this run.
-              </dd>
-            </div>
-          </dl>
-        </div>
-      ) : null}
-
       <MethodSection
         steps={[
           {
@@ -808,15 +753,13 @@ export function StabilityPanel({ data }: { data: LandingData }) {
             plain: `DBCV compares, for each topic, how loose it is inside with how far it sits from the nearest other topic, weighted by topic size (n counts every content unit in the run). Computed on the ${run?.params.umap_n_components ?? "compressed"} UMAP numbers HDBSCAN clustered.`,
             formula: "DBCV = Σ_t (|t| ÷ n) · (sep(t) − spread(t)) ÷ max(sep(t), spread(t))",
           },
-          {
-            title: "Unclustered share",
-            plain: "Unclustered content units divided by all content units in the run.",
-          },
         ]}
         limits={[
-          "Every daily run uses the same UMAP seed, so a run on unchanged content units repeats the previous one exactly: an ARI of 1.00 then shows **reproducibility, not stability**.",
+          // Câu "same UMAP seed … reproducibility, not stability" đã bỏ: ghi chú Key numbers mang cảnh báo này, chỉ khi
+          // không có content unit mới (ml-review-nlp W1). Câu "mixes two changes" sửa theo ml-review-nlp W2: rerun tách
+          // may rủi (seed) với dữ liệu (bỏ 3%), không phải "bài mới" với "vẽ lại do chúng"
           "ARI only covers content units present in both runs, so a run that adds new content units can still score 1.00 on the old ones.",
-          "Comparing with the previous run mixes two changes: new content units, and the re-drawing they cause. Reruns separate them: some keep the same content units with other seeds (chance alone), others also leave 3% out at random (small changes in the data). They were run once, not on the current topics.",
+          "Day-to-day changes mix two causes: new content units, and chance (any input change re-draws UMAP's layout). Reruns separate them: other seeds (chance), or also 3% left out at random (data). These reruns ran once, not on the current topics.",
           "DBCV is computed on the compressed UMAP numbers, not on the full embeddings.",
         ]}
         more={

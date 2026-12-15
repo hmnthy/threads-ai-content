@@ -81,7 +81,9 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
           id: "median",
           term: "Median, IQR, n",
           plain:
-            "Half a group's content units have a rate at or below the median, half at or above it. The middle half runs from Q1 to Q3; its width, Q3 − Q1, is the interquartile range (IQR), and this page shows the range itself. n is how many content units with recorded views a number is based on.",
+            // Câu "middle half" giống từng chữ định nghĩa ở /overview + /analytics (OverviewDashboard, AnalyticsBreakdown);
+            // câu đầu giữ "a group's" vì ở /topics median tính theo nhóm (topic, phần còn lại)
+            "Half a group's content units have a rate at or below the median, half at or above it. The middle half runs from Q₁ (25th percentile) to Q₃ (75th), the range shown; its width, Q₃ − Q₁, is the interquartile range (IQR). n is how many content units with recorded views a number is based on.",
           formula: ["middle half = [Q_1, Q_3]   (25th and 75th percentiles, linear interpolation)"],
           where: [
             "Medians resist outliers: one breakout content unit moves a mean a lot and a median very little.",
@@ -162,7 +164,7 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
           id: "hdbscan",
           term: "HDBSCAN (clustering)",
           plain:
-            "HDBSCAN finds groups of points that sit densely together in the compressed space. It does not need the number of topics in advance. Points in no dense group are left out as noise (“unclustered”) instead of being forced into a topic.",
+            "HDBSCAN finds topics: groups of points that sit densely together in the compressed space. It does not need the number of topics in advance. Points in no dense group are left out as noise (“unclustered”) instead of being forced into a topic.",
           formula: [
             "core(x) = distance from x to its k-th nearest neighbour  (not counting x itself, as in the hdbscan library)",
             "d_mreach(a, b) = max( core(a), core(b), d(a, b) )",
@@ -235,12 +237,6 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
           ) : null,
         },
         {
-          id: "topic",
-          term: "Topic",
-          plain:
-            "A group of content units whose texts sit densely together after compression, as found by HDBSCAN. Content units in no such group are unclustered.",
-        },
-        {
           id: "topic-name",
           term: "Topic name",
           plain:
@@ -260,9 +256,10 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
           formula: ["V(t) = (sep(t) − spread(t)) ÷ max(sep(t), spread(t))", "DBCV = Σ_t (|t| ÷ n) · V(t)"],
           where: [
             <>
-              <Mono>spread(t)</Mono>: the longest edge of the minimum spanning tree that links{" "}
-              <Mono>t</Mono>&apos;s points, in mutual reachability distance (DBCV uses its own density-based core
-              distance).
+              {/* DBCV chỉ lấy cạnh NỘI BỘ của cây khung nhỏ nhất, bỏ điểm lá (hdbscan/validity.py
+                  internal_minimum_spanning_tree — ml-review-nlp W9) */}
+              <Mono>spread(t)</Mono>: the longest edge between <Mono>t</Mono>&apos;s inner points in the minimum
+              spanning tree, in mutual reachability distance (DBCV uses its own density-based core distance).
             </>,
             <>
               <Mono>sep(t)</Mono>: the smallest such distance between <Mono>t</Mono>&apos;s inner points and those
@@ -296,14 +293,15 @@ function groups(run: ClusterRun | null, method: ComparisonMethod | null, minPost
               <Mono>C(x, 2)</Mono>: number of pairs.
             </>,
             "Two versions: on content units with a topic in both runs, and with unclustered counted as one group.",
-            "Only content units present in both runs count, so a run that adds new content units can still score 1.00.",
           ],
         },
         {
           id: "seed",
           term: "Random seed",
           plain:
-            "The starting number of a procedure that uses chance. Both seeds on this page are fixed: UMAP's, so the same content units give the same topics, and the permutation test's, so the tests always give the same p-values. Another UMAP seed can draw the topics differently. How much they change (stability across seeds) was measured once, on the topics of Nov 4, 2026, not on the current ones.",
+            // Seed cố định chỉ bảo đảm cùng dữ liệu → cùng kết quả; trang chạy lại mỗi ngày trên dữ liệu mới nên số đổi
+            // (ml-review-stats X4, nlp X1)
+            "The starting number of a procedure that uses chance. Both seeds here are fixed, UMAP's and the permutation test's, so the same data give the same topics and p-values. Another UMAP seed can draw the topics differently; this was measured once, on the topics of Nov 4, 2026, not on the current ones.",
         },
       ],
     },
@@ -457,7 +455,7 @@ export function TopicMethods({
       purpose="Each term, its formula and what each symbol means, in the order the page uses them."
     >
       <TermGroups
-        intro="Every term means exactly this everywhere on the page; symbols are defined in the entry that uses them. Values marked “this run” are read from the latest clustering run and the latest tests."
+        intro="Values marked “this run” come from the latest clustering run and the latest tests."
         groups={groups(run, method, minPosts)}
       />
     </Section>

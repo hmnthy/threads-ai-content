@@ -2,14 +2,13 @@ import Image from "next/image";
 import { Bullets } from "@/components/AppBlock";
 import { ChannelLink } from "@/components/ChannelLink";
 import { SECTION, SectionHead } from "@/components/LandingParts";
-import { count, parisDate, type LandingData } from "@/lib/landing";
+import { count, type LandingData } from "@/lib/landing";
 
 // "About the channel" (handoff §3.6, design-system §10: ảnh 200×240, radius 16).
 // Bio DRAFT — chỉ dựa trên fact đã có trong CLAUDE.md (kênh "thydilammuon", người Việt tại
 // Pháp, nội dung alternance/xin việc/lifestyle). Chờ Thy duyệt trước khi coi là bản cuối.
 export function LandingAuthor({ data }: { data: LandingData | null }) {
   const summary = data?.summary ?? null;
-  const run = summary?.latest_cluster_run ?? null;
 
   return (
     <section
@@ -41,8 +40,7 @@ export function LandingAuthor({ data }: { data: LandingData | null }) {
         >
           Thy is a Vietnamese creator living and working in France. She writes on Threads about alternance, job hunting
           and everyday life as an expat. Unthreaded started as a way to understand her own channel from its real posts,
-          and grew into the statistics and NLP case study on this site. The next step is to make those posts, and
-          her answers to followers, searchable for followers: first a knowledge base, then a chatbot.
+          and grew into the statistics and NLP case study on this site.
         </SectionHead>
         {summary ? (
           <div className="flex flex-col gap-2">
@@ -50,12 +48,9 @@ export function LandingAuthor({ data }: { data: LandingData | null }) {
                 nên hộp con sẽ nằm thẳng dưới display-2 (T5) */}
             <Bullets
               items={[
+                // Nhịp 4 giờ: sơ đồ How it works + Method hero; ngày gom cụm + số unclustered: Proof (ADR-0043 W2)
                 `**${count(summary.content_units)} content units** published since the channel's first post.`,
-                `**${count(summary.reply_roles.author_answer)} answers to followers** and ${count(summary.reply_roles.outbound)} replies on other accounts' posts, both kept apart from the content units.`,
-                "Views and interactions re-read **every 4 hours** while the collecting laptop is awake.",
-                run
-                  ? `Topics from the clustering run of **${parisDate(run.run_at)}**, named by Claude; ${count(run.n_noise)} content units fit no topic (unclustered).`
-                  : null,
+                `**${count(summary.reply_roles.author_answer)} answers to followers** and ${count(summary.reply_roles.outbound)} replies on other accounts' posts are kept apart from them.`,
               ]}
             />
           </div>

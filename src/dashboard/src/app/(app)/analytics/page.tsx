@@ -6,8 +6,8 @@ import { firstLine, parisTime } from "@/lib/landing";
 import { loadAppContext } from "@/lib/load";
 
 // Server component: đầu trang căn giữa dùng chung với Topics (Thy 2026-10-31) + ngữ cảnh đọc phía server (tên topic
-// tiếng Anh cho bảng — B2, mốc dữ liệu — UI-0025, ngưỡng mẫu nhỏ của backend). Bảng xếp hạng chưa qua kiểm định, nên
-// câu hỏi nói "rank highest", không "stand out"
+// tiếng Anh cho bảng — B2, mốc dữ liệu — UI-0025, ngưỡng mẫu nhỏ của backend). Câu hỏi đầu trang nói "vary" (Thy chốt
+// 2026-12-15): bảng xếp hạng chưa qua kiểm định nên không nói "stand out"
 // Khối 02 (một content unit so với kênh) dùng chung `UnitVsChannel` với panel hero của landing: dữ liệu dựng phía server
 // bằng cùng hàm. Gửi xuống trình duyệt: tập so của kênh + từng topic (`LandingData`, bỏ bản đồ UMAP và bài đại diện mà
 // khối không dùng) và bản rút gọn của từng bài có views (id, 3 tỉ lệ, topic, dòng đầu, ngày, views)
@@ -48,7 +48,7 @@ export default async function AnalyticsPage() {
       <PageHeader
         eyebrow="Measure · Rankings, one content unit, posting time"
         title="Analytics"
-        question="Which content units rank highest on each rate, how does any single content unit compare with the rest of the channel, and how does engagement rate vary with posting hour and weekday?"
+        question="How do rates vary across content units and posting times?"
         chips={context.latestSnapshotAt ? [`data as of ${parisTime(context.latestSnapshotAt)}`] : undefined}
         definition={`${CONTENT_UNIT} ${RATE_DEFINITION}`}
         sections={ANALYTICS_SECTIONS}

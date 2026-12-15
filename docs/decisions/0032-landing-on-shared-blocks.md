@@ -30,11 +30,11 @@
    /topics (`TermMore`, `:710#TermMore`), số + tên ngắn của khối theo id. Section Proof (`LandingProofSection.tsx:23#LandingProof`) = 3 khối
    của /topics: chủ đề + bản đồ 3D nhiều màu (`TopicProfilePanel`, bỏ bảng mọi content unit, `TopicsView.tsx:151#TopicProfilePanel`),
    topic so với kênh (`TopicEngagementPanel`, `LandingProof.tsx:39#TopicEngagementPanel` — câu hỏi "differ" như /topics), độ bền
-   (`StabilityPanel`, `TopicsView.tsx:629#StabilityPanel`). Bản landing riêng của panel engagement và panel cấu trúc bỏ.
+   (`StabilityPanel`, `TopicsView.tsx:633#StabilityPanel`). Bản landing riêng của panel engagement và panel cấu trúc bỏ.
 2. **Panel hero theo khuôn khối chung**: tiêu đề = chính câu hỏi (h3 26px), câu trả lời trong khung ANSWER trải hết bề
    rộng, không hộp Key numbers (dải 4 số phía trên đã đủ), nút chọn tập so sánh là `ToggleGroup` "Compare with", Method
    có từng bước + công thức (`LandingHero.tsx:154#example`; từ 2026-11-02 thân panel là component chung
-   `src/dashboard/src/components/UnitVsChannel.tsx:383#MethodSection`, dùng cả ở khối 02 của /analytics).
+   `src/dashboard/src/components/UnitVsChannel.tsx:380#MethodSection`, dùng cả ở khối 02 của /analytics).
 3. **Sổ luật thêm 3 điểm**:
    - ngoại lệ T5 duy nhất (§3b X7): tiêu đề khối của panel hero landing (`[data-ux="hero-panel"]`) được nằm ngay dưới
      display-1 — máy đo chỉ cho chính tiêu đề đầu tiên của panel đó (`scripts/ux-shots.mjs:211#heroTitle`, 3 trang mẫu trong

@@ -1663,3 +1663,51 @@ thuật ngữ `/topics`) — sửa cùng commit. Thy chọn 3 câu qua câu hỏ
   `18117744790996401` không được đọc lại từ 2026-10-12 (có thể bài đã xoá — số đứng yên vẫn vào median; kiểm ở PR khác).
 - **Đề xuất luật máy:** `[[forbid]]` câu định nghĩa median "middle rate / rate of the middle content unit" (lỗi gặp ở 4
   chỗ), kèm test câu đúng không bị bắt.
+
+### PR gọn chữ toàn site — ADR-0043 (Thy duyệt thẻ phạm vi 2026-12-15)
+
+Commit 1 `d7b7456` (cơ chế): bỏ câu meta dưới mọi hộp "Method and limits" (24 chỗ); hộp Method đóng sẵn chỉ trên
+`/rag-pipeline`, dòng tóm tắt "Covers: <tên mục>" (Thy chọn; "Steps:" bị bỏ vì có hộp liệt kê luật, không phải bước);
+bảng Terms `/topics` + `/rag-pipeline` đóng sẵn, nút "Show all N terms" / "Hide all terms"; bản gọn khối Proof trên
+landing (`landingKeep`, `landingNumbers`); máy đếm từ lớp mặc định W1 trong `ux-shots` + `copy-budget.json`. 2 vòng
+review: vòng 1 bắt 5 lỗi chặn (link `#term-` chết khi bấm lại sau Hide; crash với "#%"; landing mất câu loại trừ
+`UI-0011` + cảnh báo seed ARI; fixture không thử ngưỡng 30 %) — đã sửa; vòng 2 sạch.
+
+- **NIT (không sửa trong commit 1, sửa ở commit chạm file đó sau):** luật `ADR0043-method-meta-note` trong
+  `invariants.toml` mục `fix` còn ghi "Steps:" (đã đổi thành "Covers:") · "Covers:" không nhắc phần limits; "Covers:
+  Reference" / "Dots" mơ hồ · landing Proof khối 03 hở ~250 px dưới cột trái · `landingKeep` chọn theo chỉ số dễ gãy khi
+  thêm / bớt gạch → thêm test DOM kiểm landing Proof còn đủ câu hợp đồng · so ngân sách W1 chưa có fixture riêng, mép
+  30 % chưa ghim · `ragPage.ts` `BM25_SLIDER_NOTE` "the limits below" giờ nằm trong hộp đóng · chữ `sr-only` bị đếm vào
+  W1 · thiếu `aria-controls` trên nút mở bảng Terms · bảng thuật ngữ không cuộn lại khi `anchorKey` đổi lúc đang mở.
+- **Đề xuất luật máy (lỗi bắt lần 2 — luật Thy 2026-11-12):** link `#term-` bấm lại sau "Hide all terms" bị cả
+  `code-reviewer` và `ux-reviewer` bắt → thêm test hành vi (Playwright: mở → Hide → bấm lại link → mục hiện + cuộn tới).
+
+Commit 2 (cắt chữ landing + `/overview` + `/analytics` + `/topics`; `/rag-pipeline` ở commit 3). Bảng câu cũ → mới
+từng trang: báo cáo riêng tư `data/audits/content-edit/2026-12-15/commit2-*.md`. Số từ lớp mặc định (ux-shots
+2026-12-15-17-50): / 2675 → 2231 · /overview 1460 → 1202 · /analytics 1591 → 1290 · /topics 3960 → 2939.
+
+- **Thy chọn 2026-12-15** (qua câu hỏi lựa chọn): tiêu đề Problem "Threads can't say what N content units and M answers
+  to followers add up to." (16 → 15 từ; bản 13 từ bỏ "to followers" bị 3 reviewer nói "answers" mơ hồ) · câu hỏi đầu
+  `/analytics` "How do rates vary across content units and posting times?" ("differ" gợi khác biệt đã xác lập) · bước
+  "Rates" Method `/overview` khối 01 trỏ sang khối 03 (ngoại lệ W2 ghi ở `design-system.md`) · sửa `UI-0023-views-floor`
+  (sàn views nói một lần ở What to know, số ở Key numbers) · khối 02 `/analytics` ẩn 2 câu lặp qua prop `keyNumbers`
+  (hero landing giữ) · landing đưa lại dòng Holm (họ N phép so; ngày 2026-12-15: 33 = 11 topic × 3 rate) + "test results have appeared and disappeared" (sửa
+  `UI-0043-landing-compact`; commit 1 lỡ ẩn dòng Holm khi có topic nổi bật) · bước "Unclustered share" chuyển từ Method
+  khối Stability sang Method khối 02 `/topics` (cạnh số) · sửa ngay trong commit các NIT vòng 1 do chính việc cắt tạo ra
+  (mảnh câu, "n" trần, 2 bản "middle half", "no better or worse period", danh sách dính chữ).
+- **Câu sai audit bỏ sót** (đã sửa): "the seed is fixed so the page always shows the same numbers" (bảng so topic) +
+  thuật ngữ "Random seed" "the tests always give the same p-values" → "the same data give the same …". Lần thứ 3 gặp →
+  luật máy `ADR0043-seed-always-same`.
+- **NIT (không sửa trong commit 2):** luật `ADR0043-seed-always-same` bắt nhầm câu đúng "the same inputs always give the
+  same topics" và lọt câu viết hoa "Seed…" / câu JSX nhiều dòng (thêm `(?i)` + nới vế miễn) · ADR-0043 mục "Hệ quả" chưa
+  nhắc luật mới · hộp Key numbers cao hơn cột chữ sau khi cắt (L5: `/topics` khối 04 ~215 px, `/overview` khối 01
+  ~165 px) · 2 link `#stability` tự viết class (class link này lặp ở 11 chỗ; nên có component link chung) · nhánh test cũ / chưa chạy
+  của khối 03 `/topics` không có dòng excluded (`UI-0011-excluded`) · cảnh báo seed ARI coi "không có bài mới" là "dữ
+  liệu không đổi" (bài bị xoá / sửa chữ lọt) · `UI-0023-stale-tests`: landing không còn mốc "Tests ran …" khi test còn
+  mới (có từ commit 1) · `UI-0023`: số bài dưới sàn views không còn là số riêng (suy ra từ "R ranked of P") ·
+  `TopicComparisonTable` 2 câu chỉ nói ngưỡng n của topic, chưa nói "cả hai phía" · câu hỏi đầu `/overview`, `/topics`
+  hai vế dài, lệch kiểu `/analytics` (PR sau) · ngoại lệ W2 nói riêng `/overview`, `/analytics` khối 03 cũng trỏ về khối
+  01 · bước "Kept separate" `/overview` khối 03 lặp câu mục đích.
+- **Đề xuất luật máy (lỗi bắt lần 2):** `landingKeep` chọn câu theo chỉ số — lần 2 phải soát tay (commit 1 + 2) → test
+  DOM landing Proof ở 4 trạng thái (có test + topic nổi bật / không / test cũ / chưa chạy) kiểm đủ câu của
+  `UI-0043-landing-compact`.

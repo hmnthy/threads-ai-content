@@ -1,6 +1,5 @@
 import { TYPE } from "@/lib/typeScale";
 import { LAYER_GRID, SECTION, SectionHead } from "@/components/LandingParts";
-import { ChannelLink } from "@/components/ChannelLink";
 import { count, type LandingData } from "@/lib/landing";
 
 // "Problem" — 3 câu hỏi của người làm kênh (handoff §3.2). Thy 2026-11-01 (ADR-0032): đầu section trải ngang, Q1–Q3
@@ -45,13 +44,14 @@ export function LandingProblem({ data }: { data: LandingData | null }) {
         eyebrow="01 · Problem"
         title={
           units && answers
-            ? `${units} content units and ${answers} answers to followers. Threads can't say what they add up to.`
-            : "Hundreds of content units and answers to followers. Threads can't say what they add up to."
+            ? `Threads can't say what ${units} content units and ${answers} answers to followers add up to.`
+            : "Threads can't say what hundreds of content units and answers add up to."
         }
       >
-        <ChannelLink /> writes for Vietnamese students and workers in France: alternance, job hunting, everyday life.
+        {/* Kênh viết cho ai: chỗ chính = hero đoạn 1 + About (ADR-0043 W2); ở đây chỉ thêm góc nhìn follower
+            (UI-0001-kb-next) */}
         Running the channel raises three questions the Threads app has no screen for. The third matters to followers too:
-        what they want to ask may already be answered in an old post, or in a reply under it.
+        their question may already be answered in an old post or a reply under it.
       </SectionHead>
       <div className={`grid grid-cols-1 gap-y-10 ${LAYER_GRID}`}>
         {questions.map((q) => (

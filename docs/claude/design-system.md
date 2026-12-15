@@ -304,7 +304,8 @@ sau audit biên tập 2026-12-14: một ý lặp 3–7 chỗ trên trang, câu m
   khi trang ngắn đi); nâng mốc cần Thy duyệt, ghi lý do trong commit.
 - **W2 [mắt]** Mỗi giải thích có **một chỗ chính**; chỗ khác chỉ một vế ngắn hoặc link tới đó. Chỗ chính: định nghĩa
   → bảng thuật ngữ của trang (hoặc ngay dưới câu hỏi đầu trang nếu cả trang dùng); công thức → Method của khối tính
-  nó; giới hạn làm đổi nghĩa câu trả lời → "What to know" của khối đó.
+  nó (ngoại lệ: công thức 3 rate có chỗ chính ở thẻ khối 03 `id="measures"` của `/overview`; khối khác cùng trang
+  trỏ về đó — Thy chọn 2026-12-15); giới hạn làm đổi nghĩa câu trả lời → "What to know" của khối đó.
 - **W3 [mắt]** Không câu meta: câu kể khối / hộp sẽ làm gì khi tiêu đề hay nút đã nói.
 - **W4 [mắt]** Câu viết lại không dài hơn câu cũ, trừ khi câu cũ sai; cắt không làm rơi điều kiện (đổi chữ →
   `@agent-content-editor` rồi `ml-review` sau khi cắt, rồi `@agent-copy-reviewer`).
