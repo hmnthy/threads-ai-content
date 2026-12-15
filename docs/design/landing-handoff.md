@@ -66,7 +66,7 @@ Nguồn: `docs/design/ui-contract.md` (ADR-0020). Mỗi quyết định cấu tr
 | ARI: chỉ 2 số mà code tạo ra, mỗi nhãn ghi rõ cách tính; bỏ "rerun same seed" và hàng 10 seed (chỉ còn trong chú thích research). Null → giữ nhãn, thanh viền dashed rỗng, số "—", dòng phụ "not computed (fewer than 2 posts to compare)"; cả 2 null → câu trả lời "Not computed for this run." (xem bằng tweak `ariNull`) | 3.4 | UI-0004-ari-two-ways |
 | Khối "3 posts nearest the centre, for reading" tách khỏi đầu vào Claude ("up to 15 posts nearest the centre, text only") | 3.4, 3.5 node Name/Claude | UI-0004-representatives, UI-0016-label-input |
 | Claude chỉ được gọi cho topic cần đặt (lại) tên; không gửi keywords | 3.5 node Name, Claude | UI-0016-label-input, UI-0018-names-change |
-| Lịch: "daily 12:30 (machine time) · WSL2"; "every 4h while the machine is awake" | 3.5, 3.6 | UI-0017-nlp-schedule, UI-0017-night-gaps |
+| Lịch: "daily 12:30 (laptop time) · WSL2"; "every 4h while the laptop is awake" | 3.5, 3.6 | UI-0017-nlp-schedule, UI-0017-night-gaps |
 | DBCV luôn ghi `validity_index (DBCV)`; null → "validity_index (DBCV) not computed (fewer than 2 clusters)" ở cả 3 chỗ: đầu panel 2, khối phương pháp, node Cluster (xem bằng tweak `dbcvNull`) | 3.4, 3.5 | UI-0004-dbcv-named |
 | Topic n nhỏ: mờ theo cờ backend `insufficient_data` mỗi topic (mockup giả lập cùng tên; n < `MIN_N_PER_BUCKET` = 5, hiện chỉ `topic_2`, n = 4). Không so n ở client, không có ngưỡng thứ hai. Mục mang cờ vẫn hiện n, δ, p (compare_groups vẫn tính, chỉ gắn cờ), không kèm câu kết luận. Hero (toggle Topic) cũng đọc cờ: không cờ → không có câu "small sample" | 3.1, 3.4 panel 1 | UI-L20260903-small-n-flag |
 | Beeswarm hero xếp lại chấm theo bề rộng thật (≥ 720px), hẹp hơn thì cuộn ngang trong container; About chuyển 1 cột trên màn hẹp | 3.1, 3.6 | UI-L20260829-mobile |
@@ -132,7 +132,7 @@ Lưới 2 cột (`minmax(min(100%,420px),1fr)`, gap 56). Trái: eyebrow, H2, đo
 
 ### 3.5 How it works (dải tối, design-system §2.6)
 - Canvas sơ đồ 1136×500 (cuộn ngang trong container). Node radius 12; tọa độ, nhãn, stack từng node lấy từ `NODES` trong mockup.
-- Hàng trên: Threads Graph API → Collect (`every 4h · Task Scheduler`) → SQLite → API → Dashboard · Landing. Collect ghi `every 4h while the machine is awake · Task Scheduler`. Khung dashed `daily 12:30 (machine time) · WSL2` (ADR-0017): Embed → Cluster → Name ↔ Claude API; Name → SQLite (`topics, labels`). Knowledge base (dashed, next), Classifier RQ-08 (dotted, research).
+- Hàng trên: Threads Graph API → Collect (`every 4h · Task Scheduler`) → SQLite → API → Dashboard · Landing. Collect ghi `every 4h while the laptop is awake · Task Scheduler`. Khung dashed `daily 12:30 (laptop time) · WSL2` (ADR-0017): Embed → Cluster → Name ↔ Claude API; Name → SQLite (`topics, labels`). Knowledge base (dashed, next), Classifier RQ-08 (dotted, research).
 - Bấm node: viền + cạnh liên quan đổi `--amber-on-dark`, panel dưới hiện tên, chip trạng thái, mô tả, bảng stack mono. Mặc định chọn Cluster. Legend live/next/research bằng nét liền/đứt/chấm.
 - Dòng chất lượng: `ruff · mypy strict · pytest 321 tests · 7 pre-commit gates` — lấy số test từ lần chạy thật, đừng hardcode.
 

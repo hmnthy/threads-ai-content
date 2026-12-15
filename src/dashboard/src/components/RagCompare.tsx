@@ -87,7 +87,7 @@ export function CompareBlock({
       n={ragNumber("compare")}
       short={ragShort("compare")}
       title="Compare two settings (A/B)"
-      purpose="Keep the current settings as A, change any setting above, and see on the same question whether the correct answer ranks higher with A or with B, the page as it is now."
+      purpose="Whether the correct answer ranks higher with the settings kept as A or with the page as it is now (B), on the same question."
     >
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
@@ -134,8 +134,9 @@ export function CompareBlock({
 // Method khối 09: cách giữ A, thứ được so, rồi 6 luật theo đúng thứ tự `compareAB`
 export function compareMethodSteps(demo: DemoFile): MethodStep[] {
   const pending = pendingOf(demo);
-  // Luật 2 / 3 chỉ xảy ra khi file còn phần chờ (định dạng 2); định dạng 3 không còn mục nào (Luật chung 8)
-  const never = pending.context || pending.transformed ? "" : " With the current demo file this does not happen: every dense score is ready.";
+  // Luật 2 / 3 chỉ xảy ra khi file còn phần chờ (định dạng 2); định dạng 3 không còn mục nào (Luật chung 8) — vế
+  // "neither rule applies" phải giữ điều kiện này (ml-review W5)
+  const never = pending.context || pending.transformed ? "" : " With the current demo file every dense score is ready, so neither rule applies.";
   return [
     {
       title: "Keeping A",
@@ -151,13 +152,10 @@ export function compareMethodSteps(demo: DemoFile): MethodStep[] {
         "Q10 and a typed question have no correct answer, so there is no verdict. The table shows how many passages each side keeps before the top-K cut and which passage comes first.",
     },
     {
-      title: "Rule 2: in progress",
-      plain: `If either side’s setup is in progress (it needs dense scores the demo file does not have yet), there is no clear winner.${never}`,
-    },
-    {
-      title: "Rule 3: BM25 only",
-      // Review vòng 1 (chặn): 2 nguyên nhân rơi về BM25 (`retrievalPlan`, Luật chung 8)
-      plain: `When a Hybrid setup needs dense scores the demo file does not have yet (for a rewritten question, or for passages with a context sentence), it ranks by BM25 alone (“BM25 only”). If the other side did use dense similarity, there is no clear winner: the difference could come from the missing dense scores, not from the setting you changed. Set both sides to BM25 to compare.${never}`,
+      // Lượt 2 (2026-12-15): luật 2 + 3 chung một mục (cùng nguyên nhân: thiếu điểm dense) — vẫn 6 luật. Đúng
+      // `retrievalPlan` (`retrieve.ts`): Dense thiếu phần chờ → in progress; Hybrid thiếu → BM25 only (Luật chung 8)
+      title: "Rules 2 and 3: missing dense scores",
+      plain: `A side whose setup needs dense scores the demo file does not have yet is “in progress” (Dense) or ranks by “BM25 only” (Hybrid). If a side is in progress, or ranks by BM25 only while the other used dense similarity, there is no clear winner.${never}`,
     },
     {
       title: "Rule 4: found against not found",

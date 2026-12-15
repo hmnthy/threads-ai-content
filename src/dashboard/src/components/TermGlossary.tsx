@@ -27,7 +27,8 @@ export interface TermGroup {
   entries: TermEntry[];
 }
 
-export function TermGroups({ intro, groups }: { intro: ReactNode; groups: TermGroup[] }) {
+// `intro` tuỳ chọn (Lượt 2, 2026-12-15): /rag-pipeline bỏ câu dẫn meta; /topics vẫn truyền câu của nó
+export function TermGroups({ intro, groups }: { intro?: ReactNode; groups: TermGroup[] }) {
   const [open, setOpen] = useState(false);
   // Mục cần cuộn tới sau khi bảng mở — cuộn trong effect sau khi React đã vẽ bảng (rAF có lúc chạy trước: link sâu
   // `/rag-pipeline#term-…` mở bảng mà không cuộn — ux-reviewer 2026-12-15). Ref, không state: setState trong effect
@@ -75,7 +76,7 @@ export function TermGroups({ intro, groups }: { intro: ReactNode; groups: TermGr
   return (
     <>
       <div className="flex flex-col items-start gap-3">
-        <p className={`m-0 ${TYPE.measure} ${TYPE.body}`}>{intro}</p>
+        {intro === undefined ? null : <p className={`m-0 ${TYPE.measure} ${TYPE.body}`}>{intro}</p>}
         <ActionButton onClick={toggle} aria-expanded={open}>
           <CaretDown size={16} aria-hidden="true" className={`transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
           {open ? "Hide all terms" : `Show all ${anchors.length} terms`}

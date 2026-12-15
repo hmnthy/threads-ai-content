@@ -41,7 +41,7 @@ function buildNodes(data: LandingData | null): Node[] {
       body: "The only data source. Posts, replies, per-post insights and daily account views are read through the official API with a long-lived token.",
       stack: [["endpoints", "threads · replies · conversation · insights"], ["metrics", "views · likes · replies · reposts · quotes"]], edges: ["e1"] },
     { id: "collect", name: "Collect", tag: "ingest.py", x: 194, y: 32, w: 169, h: 100, status: "live",
-      body: "Every 4 hours, while the machine is awake, a headless job pulls new posts and fresh insight snapshots. Reply roles are rebuilt from the replied_to graph, never from timestamps, and each content unit (opening post plus follow-up parts) gets a clean full_text.",
+      body: "Every 4 hours, while the laptop is awake, a headless job pulls new posts and fresh insight snapshots. Reply roles are rebuilt from the replied_to graph, never from timestamps, and each content unit (opening post plus follow-up parts) gets a clean full_text.",
       stack: [["client", "httpx (async) · pydantic v2"], ["schedule", "Task Scheduler + pythonw"],
         ...(roles ? [["roles", `${count(roles.self_continuation)} self_continuation · ${count(roles.author_answer)} author_answer · ${count(roles.outbound)} outbound`] as [string, string]] : [])],
       edges: ["e1", "e2"] },
@@ -127,10 +127,10 @@ export function LandingTechStack({ data }: { data: LandingData | null }) {
           <div className="relative mx-auto h-[500px] w-[960px]">
             <div className="absolute left-[177px] top-[262px] h-[200px] w-[423px] rounded-2xl border border-dashed border-white/20" />
             <span className={`absolute left-[191px] top-[272px] ${TYPE.mono} font-medium text-dark-text-muted`}>
-              daily 12:30 (machine time) · WSL2
+              daily 12:30 (laptop time) · WSL2
             </span>
             <span className={`absolute left-[194px] top-1.5 ${TYPE.mono} font-medium text-dark-text-muted`}>
-              every 4h while the machine is awake · Task Scheduler
+              every 4h while the laptop is awake · Task Scheduler
             </span>
             <svg
               width="960"

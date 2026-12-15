@@ -426,6 +426,7 @@ export function ActionButton({
   className?: string;
   "aria-label"?: string;
   "aria-expanded"?: boolean;
+  "aria-controls"?: string; // nút mở / thu một vùng có id (Lượt 2: "Show full translation" của /rag-pipeline)
 }) {
   return (
     <button

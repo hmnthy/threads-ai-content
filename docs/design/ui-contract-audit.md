@@ -896,7 +896,7 @@ nhất 12 bậc (Q7 semantic, k1 1,9 / b 1: 16 → 4); thứ tự top 5 đổi �
 (12.810). k1 1,2 → 1,5: thứ tự top 5 giữ ở whole 6, post 3, fixed 300 / 500 7, fixed 800 8, recursive 500 7, semantic 3
 trên 10 câu — ADR-0038 ghi 8–9 / 10 vì đo trên đoạn đại diện trước khi có cách chia thật (ADR đã nhận rủi ro này ở mục
 "Rủi ro chấp nhận"). Vậy câu trang ghi "thường xếp lại top 5 nhưng ít khi dời đáp án đúng" thay "tác động thường nhỏ"
-chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:790#BM25_SLIDER_NOTE`.
+chung chung; thân ADR không sửa (Accepted) — Thy chọn 2026-12-01 ghi chú ở dòng Trạng thái ADR-0038, số mới ở đây + `ragPage.ts:787#BM25_SLIDER_NOTE`.
 
 **Commit 1 (`0e02b4d`, k1 / b) — review:** vòng 1 auditor 1 chặn (cột kiểm `UI-0038-bm25-controls` còn đòi "tác động
 thường nhỏ") + Claude nâng 4 câu lên chặn (nhãn k1 ngược chiều; b chỉ nói "phạt đoạn dài"; "as set above" khi Dense
@@ -1711,3 +1711,56 @@ từng trang: báo cáo riêng tư `data/audits/content-edit/2026-12-15/commit2-
 - **Đề xuất luật máy (lỗi bắt lần 2):** `landingKeep` chọn câu theo chỉ số — lần 2 phải soát tay (commit 1 + 2) → test
   DOM landing Proof ở 4 trạng thái (có test + topic nổi bật / không / test cũ / chưa chạy) kiểm đủ câu của
   `UI-0043-landing-compact`.
+
+Commit 3 (`/rag-pipeline` + 2 việc nhỏ). Bảng câu cũ → mới: báo cáo riêng tư
+`data/audits/content-edit/2026-12-15/commit3-rag.md` (+ nhật ký áp `commit3-applied-rag.md`, `ml-review-commit3.md`).
+Số từ lớp mặc định (ux-shots 2026-12-15-21-19, sau review vòng 1): /rag-pipeline 6426 → 4903; /topics đo lại 2938 (commit 2 ghi 2939, câu
+"Each result in the answer…" ngắn hơn 1 từ).
+
+- **Thy chọn 2026-12-15** (qua câu hỏi lựa chọn): nhãn dịch "English (machine translation by Claude Haiku 5.5, prompt
+  version …)" GIỮ ở từng đoạn (không gộp 1 lần mỗi khối) · bản dịch đoạn dài hiện 25 từ đầu + "…" và nút "Show full
+  translation" (vòng 1 đổi từ "Show full passage": nút chỉ mở bản dịch) (`passagePreview`, `TranslationPreview`): khối 04 cả 6 đoạn, khối 07 + danh sách cuối khối 08 từ hạng 2
+  (đoạn ★ correct answer và hạng 1 luôn đủ); chữ gốc tiếng Việt luôn đủ (từ BM25 khớp tô trong đó); cắt theo số từ
+  chứ không CSS để máy đo W1 đếm đúng phần thấy (CSS `line-clamp` giữ chữ trong DOM) · giữ "the author" (người vào
+  thẳng `/rag-pipeline` không biết "Thy") · thêm giới hạn "English text is machine translation, one passage at a time,
+  so overlapping passages can read differently." · sơ đồ "How it works" landing "machine" → "laptop" (cùng chữ với
+  Method, About, "laptop GPU").
+- **Claude tự quyết theo audit (đã báo Thy):** `UI-0037-explain-every-step` ghi chỗ chính từng loại giải thích (Method
+  của khối = công thức + giới hạn; Terms = 1 câu định nghĩa; bản đồ khối 01 = 1 dòng mỗi bước) · chatbot nhắc 2 chỗ
+  thay 3 (bỏ ở Limits khối 01; `UI-0001-kb-next`) · `UI-0043-terms-collapsed` sửa cho khớp (câu dẫn chỉ khi trang có;
+  mục là định nghĩa ngắn).
+- **ml-review sau khi cắt** bắt 1 câu sai có từ trước: Terms "A/B comparison" "one side used BM25 only" → "one side's
+  Hybrid fell back to BM25 only" (`compareAB` chỉ báo "no clear winner" khi Hybrid rơi về BM25, `retrieve.ts`
+  `status: "bm25-only"`).
+- **Review vòng 1 (4 agent độc lập):** code-reviewer 0 chặn · consistency-auditor (ADR-0043 / 0032 / 0037 / 0017 /
+  0001) 0 chặn · ux-reviewer 0 chặn (máy PASS; tự quét 10 câu × 3 cách tìm × 3 rerank: hạng 1 / ★ không bao giờ có nút) ·
+  copy-reviewer 1 chặn do commit này tạo: khối 07 "Block 08 then reranks it" sai khi mặc định `rerank: "none"` → "can
+  then rerank it". Thy chọn sửa thêm 6 NIT ngay (2026-12-15): nút "Show full translation" · câu About "the knowledge
+  base comes next and must pass its test before the chatbot" ("it" cũ đọc như chatbot) · bản đồ bước 9 "drop passages
+  Claude Haiku rated unhelpful, then near-duplicates" ("below 2" chưa có thang ở khối 01; giữ thứ tự `pipeline.ts`, nên
+  khác câu reviewer đề xuất) · khối 08 "…and how many passages the final list shows (K)" · Embedding "…into a vector in
+  advance" (bỏ "before publishing") · Method khối 02 "laptop is awake".
+- **NIT vòng 1 để lại (sửa ở PR chạm file đó):** *chữ* — "context sentence" ở bản đồ bước 2 chưa nghĩa · "read … reads"
+  khối 02 · thứ tự vế "Original wording" khối 05 · "none is marked ★" thiếu chủ ngữ · "overlapping passages" mơ hồ
+  (gợi ý "the same text can read differently in two passages") · "except group 5" ở Terms · Terms: "query" mất định
+  nghĩa, HyDE "made-up passage" → "post", "after … reranking and MMR" đọc như thời gian và mất vế "only if already
+  tied" (cần ml-review), ★ định nghĩa content unit chứ không phải đoạn, "the threshold", A/B không nói A / B là gì ·
+  README ×3 dòng 13 "laptop is on" (landing / app ghi "awake"). *code* — test `passagePreview` không ghim
+  `PASSAGE_PREVIEW_SLACK` · luật "hạng 1 / ★ / hoà 1–2 luôn đủ" (`PassageRow`) và 2 nhánh `haikuRoles` nằm trong TSX,
+  không test giữ (nên tách hàm thuần sang `ragPage.ts`) · Terms "Near-duplicate filter" không test giữ "already kept
+  above it" · nhiều nút cùng nhãn, thiếu `aria-label` phân biệt. *UI* — đóng bản dịch ở 375 px đẩy nút ra khỏi màn
+  hình khi nút gần mép trên (cần `scrollIntoView`; ux-shots chưa đo trạng thái này) · "comments from other people" ở 2
+  chỗ khối 02 (W2) · bước "Claude Haiku's roles" Method khối 10 mang câu 4,012 cặp · câu giới hạn dịch khối 10 in đậm
+  cả câu (T7) · nút "Show method and limits" lúc bên phải tiêu đề lúc xuống dòng (có từ trước). *docs* — hàng
+  `UI-0043-method-closed-rag` còn số 6 426 (commit 1) · mục "Xem lại khi" chatbot 2026-12-11 còn trỏ "Limits khối 01,
+  bảng khối 09" · dòng trạng thái ADR-0043 chưa nhắc tinh chỉnh ADR-0037 D12.
+- **Đề xuất luật máy:** luật hiển thị có điều kiện phải là hàm thuần trong `src/dashboard/src/lib/` có test (lỗi
+  "test không giữ luật" lặp ở `PassageRow` + `haikuRoles`) · ux-shots: bấm mọi `aria-expanded` 2 lần rồi kiểm nút
+  đang focus còn trong khung nhìn.
+- **Review vòng 2 (agent mới, chỉ phần vừa sửa):** code-reviewer, consistency-auditor, copy-reviewer, ux-reviewer đều 0
+  chặn (ux-shots 2026-12-15-21-19 PASS; nút "Show full translation" 186×44 px ở 375 / 1024 / 1440, không xuống dòng).
+  NIT để lại: khối 07 "can then rerank it" hẹp hơn khối 08 (lọc + MMR + cắt; gợi ý "can then refine it") · khối 04 mất
+  ý "nghĩa gần thì vector cùng hướng" ở gạch Cosine (định nghĩa còn ở Terms) · About "before the chatbot" hơi cụt ·
+  mục đích khối 07 lệch nhãn nút ("question rewriting", "the metadata filter") · "cut to the top K" chưa nhắc hoà vắt
+  qua mốc K (có từ trước, `TOP_K_LABEL`) · test "rated unhelpful" không ghim `RERANK_KEEP_MIN_SCORE == 2` (chữ mô tả
+  ngưỡng bằng lời nên có test ghim hằng số ngưỡng).
