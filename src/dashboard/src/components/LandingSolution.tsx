@@ -95,10 +95,8 @@ function WhereThisLeads() {
   return (
     <div className="flex flex-col gap-6 pt-6">
       <div className="flex flex-col gap-1.5">
+        {/* Không câu dẫn: pill live / next + 3 thẻ đã nói thứ tự (ADR-0043 W2) */}
         <h3 className={`m-0 ${TYPE.h2}`}>Where this leads</h3>
-        <p className={`m-0 ${TYPE.body}`}>
-          The demo shows how search works. The knowledge base and the chatbot are still to be built, in that order.
-        </p>
       </div>
       <ol className={`m-0 grid list-none grid-cols-1 gap-y-8 p-0 ${LAYER_GRID}`}>
         {STEPS.map((step) => (
@@ -147,8 +145,7 @@ export function LandingSolution({ data }: { data: LandingData | null }) {
       className={`${SECTION} flex flex-col gap-10 border-t border-rule py-[104px]`}
     >
       <SectionHead eyebrow="02 · Approach" title="Three layers, one per question, built on the same data.">
-        Follow the content unit above through all three layers. Topics from Group become the comparison groups in
-        Measure; Search will index each content unit&apos;s text together with its topic.
+        Follow the content unit above through all three layers.
       </SectionHead>
 
       <div className="flex flex-col">
@@ -186,7 +183,7 @@ export function LandingSolution({ data }: { data: LandingData | null }) {
             num="01"
             title="Measure"
             status="live"
-            body="Answers Q1. Each content unit's engagement rate is ranked against the channel's other content units, next to the median, the middle half and how many content units they rest on. Each topic is then tested against the rest of the channel (see Proof)."
+            body="Answers Q1. Each content unit's engagement rate is ranked against the channel's other content units, with the median and middle half. Each topic is then tested against the rest of the channel (see Proof)."
             slotLabel="This content unit"
           >
             {hero && channel ? (

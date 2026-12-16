@@ -6,7 +6,6 @@ import { VerdictLabel, VerdictMark, tooFewLabel } from "@/components/Verdict";
 import type { ComparisonMetric, TopicComparisonRow } from "@/lib/api";
 import {
   andList,
-  count,
   familyBreakdown,
   formatP,
   pct,
@@ -34,7 +33,7 @@ const METRICS: { id: ComparisonMetric; label: string; digits: number }[] = [
 const TH = `px-2 py-2.5 ${TYPE.th}`;
 const TD = `px-2 py-2 ${TYPE.mono}`;
 
-const PURPOSE = "Runs the same test as block 03 on all three rates, so every comparison behind the answers on this page is visible, including the ones that did not pass.";
+const PURPOSE = "Runs the block 03 test on all three rates, including the tests that did not pass.";
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -116,17 +115,25 @@ export function TopicComparisonTable({ data, noun }: { data: LandingData; noun: 
     <Section id="all-tests" n="04" short={sectionShort("all-tests")} title={QUESTION} purpose={PURPOSE}>
       <AnswerRow
         answer={answer}
+        // Bỏ "Each row compares … N tests in all" (Key number "N tests" + câu mục đích đã nói) và mốc "Tests ran" (cùng
+        // lần kiểm định với khối 03 ngay trên, mốc UI-0023-stale-tests ở đó) — ADR-0043 W2
         points={[
-          `Each row compares **one topic with the rest of the channel on one rate**: ${family} tests in all.`,
           "With this many tests, a few small p-values appear by chance alone, so every p is corrected for all of them (Holm).",
           "**Only the corrected p decides** a result.",
           smallBelow.length > 0
             ? `${andList(smallBelow.map((row) => `${nameOf.get(row.group_id) ?? row.group_id} (${metricLabel(row.metric)})`))} ${smallBelow.length === 1 ? "has" : "have"} a corrected p below ${alpha} but fewer than ${minPosts} ${noun.many} with recorded views, so ${smallBelow.length === 1 ? "it is" : "they are"} not concluded.`
             : null,
-          standing.length > 0
-            ? `A topic that stands out is a lead, not a finding: it holds for the current topics, which are re-clustered as new ${noun.many} arrive.`
-            : null,
-          tests.computedAt ? `Tests ran ${testTimes(tests.computedAt, tests.snapshotAsOf)}.` : null,
+          // Giới hạn ngay tại khối khi câu trả lời nêu tên topic (UI-0024-exploratory-comparisons); bản đầy đủ ở khối
+          // Stability (ml-review-stats W3, nlp W8)
+          standing.length > 0 ? (
+            <>
+              Each result in the answer is a lead, not a finding (see{" "}
+              <a href="#stability" className="font-medium text-amber-700 underline underline-offset-4">
+                Stability
+              </a>
+              ).
+            </>
+          ) : null,
         ]}
         keyNumbers={[
           {
@@ -159,8 +166,7 @@ export function TopicComparisonTable({ data, noun }: { data: LandingData; noun: 
         title="How to read the result column"
         note={
           <>
-            Every row of the three tables below gets exactly one of these labels (
-            <TermLink term="result">full rule</TermLink>).
+            Every row gets one of these labels (<TermLink term="result">full rule</TermLink>).
           </>
         }
       >
@@ -169,17 +175,19 @@ export function TopicComparisonTable({ data, noun }: { data: LandingData; noun: 
             {
               mark: <VerdictMark verdict="higher" />,
               name: "Stood out above (▲) or below (▼)",
-              rule: `corrected p below ${alpha}, and at least ${minPosts} ${noun.many} with recorded views on both sides. The arrow follows the sign of Cliff's δ.`,
+              // "n" = content units with recorded views (link "n" ở tiêu đề cột → "Median, IQR, n"); giữ điều kiện cả 2
+              // phía + dấu δ quyết định chiều (ml-review-stats W4)
+              rule: `corrected p below ${alpha} and n ≥ ${minPosts} on both sides; the arrow follows the sign of Cliff's δ.`,
             },
             {
               mark: <VerdictMark verdict="not distinguishable" />,
               name: "Not significant after correction",
-              rule: `enough ${noun.many} on both sides (n ≥ ${minPosts}), but the corrected p is ${alpha} or more. The data cannot show a gap; that is not proof there is none.`,
+              rule: `n ≥ ${minPosts} on both sides but corrected p ≥ ${alpha}: no gap detected, which is not proof of none.`,
             },
             {
               mark: <VerdictMark verdict="too few posts" />,
               name: tooFewLabel(noun, minPosts),
-              rule: `the topic or the rest has fewer than ${minPosts} ${noun.many} with recorded views. Its p still counts in the correction, but it never stands out. Shown in grey.`,
+              rule: `the topic or the rest has n < ${minPosts}. Its p still counts in the correction. Shown in grey.`,
             },
             ...(verdicts.includes("not tested")
               ? [
@@ -365,51 +373,25 @@ export function TopicComparisonTable({ data, noun }: { data: LandingData; noun: 
       <Bullets
         items={[
           "Medians here come from the data the tests ran on, so they can differ slightly from the live medians in the engagement block above.",
-          `The 95% CI of δ is **not corrected** for the ${family} tests, so it can exclude 0 while the corrected p stays at ${alpha} or more. Only the corrected p decides.`,
-          `**“Stood out in k of m”**: of the m clusterings in which the topic had enough ${noun.many} to test, the k in which it stood out (▲ above, ▼ below). A record across re-clusterings, not today's result.`,
-          `A dash (—) in that column means the topic has never had enough ${noun.many} to test.`,
+          `A dash (—) in the “Stood out in” column means the topic has never had enough ${noun.many} to test.`,
         ]}
       />
       </SubSection>
 
       <MethodSection
+        // Một bước trỏ về khối 03 (ADR-0043 W2): cùng nhóm so, phép kiểm, CI, Holm và luật quyết định; mọi công thức ở
+        // thuật ngữ nhóm 4 (link "more" bên dưới)
         steps={[
           {
-            title: "Two groups",
-            plain: `For each topic and each rate: the topic's ${noun.many} against every other ${noun.one} in the same clustering run, unclustered ones included. Only ${noun.many} with recorded views count.`,
-          },
-          {
-            title: "Effect size",
-            plain: `Cliff's δ: the chance a random ${noun.one} from the topic has the higher rate, minus the chance it has the lower one.`,
-            formula: "δ = ( #{x > y} − #{x < y} ) ÷ (n_topic · n_rest)",
-          },
-          {
-            title: "Test",
-            plain: `Two-sided Brunner-Munzel test, with its p worked out from B = ${count(method.n_permutations)} random reshuffles of which ${noun.many} belong to the topic (seed ${method.random_seed}). It assumes neither bell-shaped data nor equal spread.`,
-            formula: ["T = (π̂ − 1/2) ÷ SE,   π̂ = (1 − δ̂) ÷ 2", "k_{+} = #{T* ≥ T},   k_{−} = #{T* ≤ T}", "p = min(1, 2 · min(k_{+} + 1, k_{−} + 1) ÷ (B + 1))"],
-          },
-          {
-            title: "Confidence interval",
-            plain: "95% CI of δ from the same reshuffles (inverting the test), not corrected for the number of tests.",
-            formula: ["low  = δ̂ + 2 · q_{0.025} · SE", "high = δ̂ + 2 · q_{0.975} · SE"],
-          },
-          {
-            title: "Correction",
-            plain: `Holm's method across all ${family} tests${breakdown ? ` (${breakdown})` : ""}, small topics included: the chance of even one false alarm stays at ${Math.round(alpha * 1000) / 10}% or less.`,
-            formula: `Holm p_(i) = max over j ≤ i of min(1, (${family} − j + 1) · p_(j))`,
-          },
-          {
-            title: "Decision",
-            plain: `A topic stands out only if its corrected p is below ${alpha} and both the topic and the rest have at least ${minPosts} ${noun.many} with recorded views.`,
+            title: "As in block 03",
+            plain: `The same two groups, Brunner-Munzel test, decision rule, Cliff's δ with its unadjusted 95% CI and Holm correction across all ${family} tests, applied to each of the three rates.`,
           },
         ]}
         limits={[
           `The three rates share one denominator (views), and every test reuses the same ${noun.many} in its comparison group, so the tests are not independent; Holm's correction does not need them to be.`,
-          "p-values come from random reshuffles, so they carry a small simulation error; the seed is fixed so the page always shows the same numbers.",
-          "A CI is missing when the two groups do not overlap at all (δ = ±1), when every value is equal, or when a group is too small for the test.",
-          "Corrected p-values are capped at 1.",
-          "The comparisons are **exploratory**: they depend on where the topic boundaries fall, and they change when the topics are re-drawn.",
-          `A gap would be **an association, not an effect** of the topic: topics differ in when they were posted, and the channel's audience changed over time.`,
+          // Seed cố định chỉ bảo đảm cùng dữ liệu → cùng p; test chạy lại mỗi ngày trên snapshot mới nên số trên trang đổi.
+          // 4 giới hạn còn lại đã ở Limits khối 03 + thuật ngữ "95% CI" (ADR-0043 W2)
+          "p-values come from random reshuffles, so they carry a small simulation error; the seed is fixed, so the same data give the same p-values.",
         ]}
         more={
           <>

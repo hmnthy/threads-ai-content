@@ -6,7 +6,6 @@ import { hasPosts, rateNote } from "@/components/DistributionCaption";
 import {
   axisPct,
   count,
-  dayMonthYear,
   pct,
   RATE_INFO,
   rankAmongOthers,
@@ -227,13 +226,11 @@ export function UnitVsChannel({
         <AnswerRow
           answer={answerText}
           points={[
-            topic === null
-              ? "Compared with **all content units** with recorded views (it has no topic); the buttons below switch to another rate."
-              : isChannel
-                ? "Compared with **all content units** with recorded views; the buttons below switch to its own topic or to another rate."
-                : `Compared with the other content units of **"${topic.name}"**; the buttons below switch back to the whole channel or to another rate.`,
+            // Không kể nút (W3: nút "Compare with" / "Rate" ngay dưới tự nói); "không topic" ở dòng ghi chú dưới nút
+            isChannel
+              ? "Compared with **all content units** with recorded views."
+              : `Compared with the other content units of **"${topic.name}"**.`,
             `"Yes" means its ${rateName} is **above the median** of that set.`,
-            "The rank counts the others with a **strictly lower** rate; equal rates do not count.",
             "A rank is **described, not tested**: it does not say why this content unit did well or badly.",
           ]}
           keyNumbers={numbers}
@@ -261,7 +258,7 @@ export function UnitVsChannel({
         </div>
         {topic === null ? (
           <p className={`m-0 ${TYPE.note}`}>
-            This content unit has no topic in the latest clustering run, so it is compared with the whole channel only.
+            No topic in the latest clustering run, so compared with the whole channel only.
           </p>
         ) : null}
 
@@ -384,7 +381,7 @@ export function UnitVsChannel({
         steps={[
           {
             title: info.label,
-            plain: "Interactions are counted on the content unit's opening post, per 100 views of that post, so content units with few and many views sit on one scale.",
+            plain: "Interactions on the opening post, per 100 views of that post: one scale for all content units, though noisier on few views.",
             formula: `${rateName} = ${info.formula}`,
           },
           {
@@ -397,12 +394,14 @@ export function UnitVsChannel({
           },
           {
             title: "Median and middle half",
-            plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); the grey band shows it.",
+            plain: "Half the content units have a rate at or below the median, half at or above it. The middle half, the grey band, runs from Q₁ (25th percentile) to Q₃ (75th); n counts content units with recorded views.",
             formula: "middle half = [ Q_1 , Q_3 ]",
           },
           {
             title: "Rank",
-            plain: "Yes means its rate is above the median. The percentage is the share of the other content units with a strictly lower rate (equal rates do not count as lower), rounded down. A share above 0 but below 1% shows as <1%.",
+            // /analytics (keyNumbers) đã nói "Yes" = trên median ở "What to know" cùng khối → bỏ câu 1 ở đây (Thy chọn B
+            // 2026-12-15); landing không có "What to know" nên giữ
+            plain: `${keyNumbers ? "" : "Yes means its rate is above the median. "}The percentage is the share of the other content units with a strictly lower rate (equal rates do not count as lower), rounded down. A share above 0 but below 1% shows as <1%.`,
             formula: "share = ⌊ below × 100 ÷ others ⌋",
           },
         ]}
@@ -413,8 +412,9 @@ export function UnitVsChannel({
             ? null
             : `${count(zeros)} of ${count(rates.length)} content units in this set have **no ${rate === "share" ? "reposts or quotes" : "replies"}** at all, so they tie at 0%; tied content units do not count as lower.`,
           "Interactions on the **follow-up parts are not counted**; only the opening post's are.",
-          "One content unit is **described, not tested**: its rank does not say why it did well or badly.",
-          `Content units without recorded views are left out${data.summary.latest_snapshot_at ? `; data as of ${dayMonthYear(data.summary.latest_snapshot_at)}` : ""}.`,
+          // /analytics: trùng gạch "described, not tested" của "What to know" cùng khối → ẩn (Thy chọn B 2026-12-15);
+          // landing không có "What to know", đây là câu giới hạn duy nhất của panel → giữ
+          keyNumbers ? null : "One content unit is **described, not tested**: its rank does not say why it did well or badly.",
         ]}
       />
     </>

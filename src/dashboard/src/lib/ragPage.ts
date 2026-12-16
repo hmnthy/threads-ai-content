@@ -49,7 +49,7 @@ export const STEP_STATUS_SHOWN: Record<StepStatus, { mark: string; name: string;
   fixed: {
     mark: "◐",
     name: "Fixed choice",
-    rule: "the step runs with one fixed choice, in advance or in your browser; the linked block shows or explains it, with no setting to change.",
+    rule: "the step runs one fixed way; the linked block shows or explains it.",
   },
   later: { mark: "○", name: "Later version", rule: "not on the page yet; the step’s text says what is already prepared." },
   "left-out": { mark: "×", name: "Left out on purpose", rule: "this demo stops before any answer is written." },
@@ -73,7 +73,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     optional: false,
     status: "fixed",
     block: "loading",
-    what: "Turns the source into documents. Here the source is the channel’s Threads posts, and one document is one content unit.",
+    what: "Turns the channel’s Threads posts into documents, one per content unit.",
   },
   {
     number: 2,
@@ -83,7 +83,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     status: "on-page",
     block: "chunking",
     // RAG PR 3a: bỏ câu trạng thái dense ("not computed yet") — chi tiết ở khối 03, theo file đang đọc
-    what: "Cuts each content unit into passages, with 7 methods to choose from, and can add a context sentence (a short note on where the passage sits in its content unit) to every passage that is not the whole content unit, before it is indexed.",
+    what: "Cuts content units into passages (7 methods); passages that are not a whole content unit can get a context sentence.",
   },
   {
     number: 3,
@@ -94,7 +94,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     block: "embedding",
     // copy-reviewer 2026-11-12: "BM25 needs no vectors" dễ bị bắt bẻ — BM25 vẫn là một vector thưa (đếm từ)
     // PR 2b: khối Embedding riêng; BM25 dựng lại cả khi bật / tắt câu ngữ cảnh (copy-reviewer PR 2b vòng 1)
-    what: "Dense: OpenAI text-embedding-3-small vectors, made before publishing; the page shows how similar the content units and passages are to each other. Sparse: BM25 represents a passage by its word counts instead of a learned vector; those counts are rebuilt in your browser for the chunking and context-sentence setting you pick.",
+    what: "Dense: OpenAI text-embedding-3-small vectors, made in advance. Sparse: BM25 word counts, rebuilt in your browser for your chunking and context-sentence setting.",
   },
   {
     number: 4,
@@ -103,7 +103,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     optional: false,
     status: "fixed",
     block: "about",
-    what: "Replaced by precomputed scores, so there is no vector database: the similarity between every question and every passage is computed in advance and shipped in one file, and the BM25 index lives in your browser. For a small, frozen set of content units and fixed questions, that is enough (a design choice).",
+    what: "None: scores for the fixed questions are precomputed in one file, enough for a small frozen set (a design choice); BM25 runs in your browser.",
   },
   {
     number: 7,
@@ -114,7 +114,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     status: "on-page",
     block: "transform",
     // NIT PR 3a commit 3: "Rewrites the question … no rewrite" tự mâu thuẫn; dấu phẩy Oxford cho danh sách ≥ 3 vế
-    what: "Chooses what is searched: the question as it is, or texts Claude Haiku wrote from it in advance, with 6 options: rewrite, expand, HyDE, multi-query, decompose, and step-back. When an option gives several queries, each is searched and the lists are merged by rank.",
+    what: "Searches the question, texts Claude Haiku wrote from it in advance (6 options), or both.",
   },
   {
     number: 8,
@@ -125,7 +125,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     block: "passages",
     // RAG PR 3b commit 3: từ khớp của BM25 được tô trong danh sách kết quả (ADR-0037 D4). RAG PR 4a commit 1: lọc
     // metadata (chạy trước bước tìm, Thy chọn đặt trong khối này 2026-12-09) + trộn weighted / DBSF
-    what: "Finds candidate passages with BM25, dense similarity or both fused (by rank with RRF, or by score with weighted fusion or DBSF), after an optional filter on topic, month and part of the thread, and marks the words BM25 matched in each ranked passage.",
+    what: "Finds passages with BM25, dense similarity or both fused, after an optional metadata filter.",
   },
   {
     number: 9,
@@ -137,7 +137,7 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
     // lọc gần trùng, MMR (Thy chọn 2026-12-10: cùng khối 08). Commit 4 (Thy chọn 2026-12-10): tách 2 câu, "nearly copy"
     // → "nearly duplicate"
     block: "post",
-    what: "Can rerank the top N passages with a cross-encoder or Claude Haiku, then drop passages Claude Haiku scored below 2 (not even a partial answer) or that nearly duplicate a passage kept above them. Can then reorder the list so the top passages differ more (MMR); each passage that reranking or MMR moves shows how far it moved, and the final list is cut to the top K.",
+    what: "Can rerank the top N, drop passages Claude Haiku rated unhelpful, then near-duplicates, and reorder with MMR; the list is cut to the top K.",
   },
   {
     number: 10,
@@ -165,16 +165,14 @@ export function pipelineAnswer(steps: readonly { status: StepStatus }[]): string
   const n = (status: StepStatus) => steps.filter((step) => step.status === status).length;
   const is = (k: number) => (k === 1 ? "is" : "are");
   const clauses = [
-    n("on-page") > 0 ? `${n("on-page")} can be changed on this page` : null,
-    n("fixed") > 0
-      ? `${n("fixed")} ${n("fixed") === 1 ? "runs" : "run"} with a fixed choice and ${is(n("fixed"))} shown or explained`
-      : null,
+    n("on-page") > 0 ? `${n("on-page")} can be changed here` : null,
+    n("fixed") > 0 ? `${n("fixed")} ${is(n("fixed"))} fixed` : null,
     n("later") > 0 ? `${n("later")} ${is(n("later"))} planned for a later version` : null,
-    n("left-out") > 0 ? `${n("left-out")} ${is(n("left-out"))} left out on purpose` : null,
+    n("left-out") > 0 ? `${n("left-out")} ${is(n("left-out"))} left out` : null,
   ].filter((clause): clause is string => clause !== null);
   const list =
     clauses.length <= 1 ? clauses.join("") : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
-  return `Of the ${steps.length} steps, ${list}: this demo ranks source passages and writes no answer.`;
+  return `Of the ${steps.length} steps, ${list}: the demo ranks passages and writes no answer.`;
 }
 
 export function ragNumber(id: (typeof RAG_SECTIONS)[number][0]): string {
@@ -339,7 +337,7 @@ export function contextCopy(pending: Pending): ContextCopy {
     chunkingMethod: `A passage that is the whole content unit gets no context sentence. With the switch on, ${readers} the context sentence and the passage as one text.`,
     chunkingPoint: (whole, total) =>
       `on. ${readers} each passage that has one together with it; ${whole.toLocaleString("en-US")} of the ${total.toLocaleString("en-US")} passages ${whole === 1 ? "is a whole content unit and has" : "are a whole content unit and have"} none.`,
-    term: `One or two sentences, written in advance by Claude Haiku, that say where a passage sits in its content unit (Anthropic’s Contextual Retrieval). With the switch on, ${readers} the sentence and the passage as one text. A passage that is already the whole content unit has none.`,
+    term: "One or two sentences, written in advance by Claude Haiku, that say where a passage sits in its content unit (Anthropic’s Contextual Retrieval); a passage that is already the whole content unit has none.",
   };
 }
 
@@ -731,9 +729,8 @@ export function monthsSentence(demo: DemoFile): string {
   const months = monthOptions(demo);
   const words = ["no", "one", "two", "three", "four", "five", "six"];
   const n = months.length;
-  const labels = months.map((option) => option.label);
-  const spread = labels.length <= 2 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
-  return `The ${demo.units.length} content units were posted in only ${words[n] ?? String(n)} ${n === 1 ? "month" : "months"}: ${spread}.`;
+  // Lượt 2 (2026-12-15): bỏ phần liệt kê tháng — chip lọc ngay trên đã ghi tên tháng + số bài
+  return `The ${demo.units.length} content units were posted in only ${words[n] ?? String(n)} ${n === 1 ? "month" : "months"}.`;
 }
 
 export function straddleSentence(straddling: number, total: number, way: Way): string {
@@ -1000,7 +997,7 @@ export function droppedNote(dropped: number, received: number): string {
 export function haikuFilterNote(low: number, pairs: number): string {
   // "usually drops most" chỉ khi hơn nửa số cặp dưới 2 (file khác có thể không)
   const most = low * 2 > pairs ? ", so the filter usually drops most passages" : "";
-  return `Uses the same precomputed Claude Haiku scores as Haiku reranking, for the original question, with or without reranking. Claude Haiku scored ${low.toLocaleString("en-US")} of the ${pairs.toLocaleString("en-US")} question–passage pairs in this demo below ${RERANK_KEEP_MIN_SCORE}${most}.`;
+  return `Claude Haiku scored ${low.toLocaleString("en-US")} of the ${pairs.toLocaleString("en-US")} question–passage pairs in this demo below ${RERANK_KEEP_MIN_SCORE}${most}.`;
 }
 export function haikuLowPairs(demo: DemoFile): { low: number; pairs: number } {
   let low = 0;
@@ -1018,7 +1015,7 @@ export function haikuLowPairs(demo: DemoFile): { low: number; pairs: number } {
 // nhất của cách chia đang chọn (`highest` = `cosineSpread(...).high.value`, null khi < 2 đoạn) và ngưỡng hiện tại có bỏ
 // được gì không. 3 chữ số: 2 chữ số làm 0,696 thành "0.70", đọc như bằng ngưỡng 0,70 mà không bỏ gì
 export function nearDuplicateNote(threshold: number, highest: number | null): string {
-  const base = `Threshold ${sliderNumber(NEAR_DUPLICATE_SLIDER.start)} by default (a design choice: “almost a copy”, not calibrated). Cosine is measured on the passages’ original text.`;
+  const base = `Threshold ${sliderNumber(NEAR_DUPLICATE_SLIDER.start)} by default (a design choice: “almost a copy”, not calibrated).`;
   if (highest === null) return base;
   const can = highest >= threshold / 100;
   const effect = can
@@ -1180,6 +1177,37 @@ export function showEmoji(text: string): string {
     .replace(FLAG, (flag) => (FRENCH_FLAGS.has(flag) ? "[French flag]" : "[flag]"));
 }
 
+// ---- Bản xem trước của bản dịch (Lượt 2 commit 3, Thy chọn 2026-12-15) ----
+// Khối 04 (6 đoạn gần nhất) và danh sách khối 07 / 08 (hạng 2 trở đi, đoạn ★ luôn đủ) chỉ hiện N từ đầu của bản dịch
+// tiếng Anh + "…" và nút "Show full translation". Cắt bằng JS theo SỐ TỪ, không bằng CSS: DOM chỉ chứa phần thấy, nên máy đo
+// W1 (`copyWords` của `src/dashboard/scripts/ux-shots.mjs`, ADR-0043) đếm đúng chữ người đọc gặp. Chữ gốc tiếng Việt không cắt (từ
+// BM25 khớp được tô trong đó). Hai hằng số dưới là LỰA CHỌN TRÌNH BÀY, không phải tham số phương pháp:
+// - PASSAGE_PREVIEW_WORDS = 25: khoảng 2 dòng bản dịch ở khổ 1440 px (Thy 2026-12-15)
+// - PASSAGE_PREVIEW_SLACK = 5: bản dịch dài hơn N tối đa 5 từ thì hiện đủ — giấu vài từ không đáng một nút bấm
+export const PASSAGE_PREVIEW_WORDS = 25;
+export const PASSAGE_PREVIEW_SLACK = 5;
+
+// Cắt ở ranh giới từ (từ = chuỗi không có khoảng trắng, nên chữ có dấu tiếng Việt / tiếng Pháp và dấu câu dính liền
+// không bị tách). Bỏ dấu câu / gạch nối ở cuối phần cắt trước "…"; không cắt giữa nhãn "[French flag]" của `showEmoji`.
+// `cut` = false → trả nguyên chữ, trang không vẽ nút
+export function passagePreview(
+  text: string,
+  max: number = PASSAGE_PREVIEW_WORDS,
+  slack: number = PASSAGE_PREVIEW_SLACK,
+): { text: string; cut: boolean } {
+  const words = [...text.matchAll(/\S+/gu)];
+  if (words.length <= max + slack) return { text, cut: false };
+  const last = words[max - 1];
+  let end = last.index + last[0].length;
+  const open = text.lastIndexOf("[", end - 1);
+  if (open > text.lastIndexOf("]", end - 1)) {
+    const close = text.indexOf("]", end);
+    if (close !== -1) end = close + 1;
+  }
+  const head = text.slice(0, end).replace(/[\s,;:.!?…–—-]+$/u, "");
+  return { text: `${head}…`, cut: true };
+}
+
 // ---- Tô sáng từ khớp của BM25 (RAG PR 3b commit 3; ADR-0037 D4) ----
 // Thy chọn 2026-12-01: chỉ tô từ khớp (không bảng điểm góp từng từ), tô cả trong câu ngữ cảnh, Dense không tô + một câu
 // lý do, câu tự gõ cũng tô. Vị trí từ khớp do engine tính trên chữ GỐC (`matchSpans`); trang hiện chữ qua `showEmoji`
@@ -1251,7 +1279,7 @@ export const MATCH_METHOD = "With BM25 or Hybrid, the passage words that matched
 export const MATCH_LIMIT =
   "A marked word is not necessarily an important one: there is no list of stop words, so common words such as “là” (is) or “có” (have) are marked too, and BM25 gives them little weight. The page marks matches; it does not show how much each word adds to the score.";
 export const MATCH_TERM =
-  "A word in a passage’s original text, or in its context sentence when that switch is on, that BM25 matched with a word of the query. Matching follows BM25’s word rules: lower case, Vietnamese syllables, and diacritics removed when the query has none. Words are marked only when BM25 takes part (BM25 or Hybrid), and never in the English translations, which BM25 does not read.";
+  "A word in a passage’s original text, or in its context sentence when that switch is on, that BM25 matched with a word of the query.";
 
 // Bản TypeScript của `non_gold_kept` (`src/rag_demo/demo_file.py:483#non_gold_kept`): cặp (câu hỏi, đoạn) Haiku
 // giữ (điểm ≥ mức giữ) mà đoạn không trúng đáp án ở cách chia nào, cộng qua các câu hỏi (ADR-0040: trang công bố

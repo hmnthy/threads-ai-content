@@ -1,0 +1,12 @@
+{
+  "_note": "W1 (design-system §3b, ADR-0043): ngân sách chữ lớp mặc định mỗi trang = số từ đo bằng ux-shots ở lần cắt gần nhất. Chỉ hạ, không nâng nếu chưa có ADR / Thy duyệt. tolerance: ngưỡng biên tập (không phải đo) — chừa chỗ cho chữ sinh từ data đổi theo ngày (VD thêm 1 topic = thêm 1 dòng tên topic trong danh sách).",
+  "tolerance": 0.05,
+  "routes": {
+    "/": 2231,
+    "/overview": 1202,
+    "/analytics": 1290,
+    "/topics": 2938,
+    "/rag-pipeline": 4903
+  },
+  "_measured": "2026-12-15, nhánh feat/concise-copy commit 3 (ux-shots 2026-12-15-21-19, sau review vòng 1): cắt chữ /rag-pipeline + kẹp bản dịch đoạn dài theo số từ. Commit 2 (ux-shots 2026-12-15-17-50): / 2231 · /overview 1202 · /analytics 1290 · /topics 2939 · /rag-pipeline 6426. Commit 1 (ux-shots 2026-12-15-12-19): / 2675 · /overview 1460 · /analytics 1591 · /topics 3960 · /rag-pipeline 6426. Trước (live main 2e46e06): / 2884 · /overview 1499 · /analytics 1630 · /topics 6399 · /rag-pipeline 12400"
+}

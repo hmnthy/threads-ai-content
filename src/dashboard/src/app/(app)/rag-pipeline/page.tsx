@@ -1,4 +1,4 @@
-import { PageHeader } from "@/components/AppBlock";
+import { MethodClosed, PageHeader } from "@/components/AppBlock";
 import { RagPipelineView } from "@/components/RagPipelineView";
 import { RAG_SECTIONS } from "@/lib/ragPage";
 
@@ -18,7 +18,10 @@ export default function RagPipelinePage() {
         sections={RAG_SECTIONS}
       />
       <main className="mx-auto w-full max-w-[1280px] flex-1 px-6 py-10">
-        <RagPipelineView />
+        {/* "Method and limits" thu gọn sẵn chỉ trên trang này (ADR-0043 quyết định 1) */}
+        <MethodClosed>
+          <RagPipelineView />
+        </MethodClosed>
       </main>
     </div>
   );

@@ -1288,3 +1288,37 @@ why = "Từ ADR-0042: chuỗi A/B có 6 luật (thêm luật hai bên khác các
 fix = "Ghi 6 luật — 'theo 6 điều của ADR-0041 + ADR-0042'"
 paths = ["docs/**", "src/**", "scripts/**", "tests/**", "README*.md"]
 allow = ["docs/decisions/**", "docs/design/ui-contract-audit.md", "tests/scripts/test_consistency.py"]
+
+[[forbid]]
+id = "ADR0043-method-meta-note"
+adr = "0043"
+# ADR-0043 bỏ câu ghi chú chung của hộp "Method and limits" (lặp 24 lần trên 5 trang): tiêu đề hộp đã đủ nghĩa (W3).
+# Bắt đúng câu cũ; ca miss là câu đúng cùng từ khoá ("How it is computed" — tiêu đề con trong hộp).
+# Test hit/miss: tests/scripts/test_consistency.py
+pattern = 'How the numbers in this block are computed, and what they cannot tell'
+why = "Từ ADR-0043: hộp Method không có câu ghi chú chung — tiêu đề 'Method and limits' đã nói hộp làm gì"
+fix = "Bỏ câu; khi hộp đóng, dòng ghi chú là tên các bước ('Steps: …') do MethodSection tự dựng"
+paths = ["src/**", "docs/claude/**", "README*.md"]
+
+[[forbid]]
+id = "ADR0043-rag-method-open"
+adr = "0043"
+# ADR-0043: trên /rag-pipeline "Method and limits" thu gọn sẵn (MethodClosed). Bắt câu cũ nói hộp Method của trang này
+# mở sẵn, chỉ trong file của trang; ca miss là câu đúng cùng từ khoá ("Method and limits; trang này thu gọn sẵn").
+# Test hit/miss: tests/scripts/test_consistency.py
+pattern = 'Method and limits"? mở sẵn'
+why = "Từ ADR-0043: /rag-pipeline thu gọn sẵn 'Method and limits' (trang app khác vẫn mở sẵn)"
+fix = "Ghi 'Method and limits; trang này thu gọn sẵn — ADR-0043'"
+paths = ["src/dashboard/src/components/RagPipelineView.tsx", "src/dashboard/src/components/Rag*.tsx", "src/dashboard/src/lib/rag*.ts", "src/dashboard/src/app/(app)/rag-pipeline/**"]
+
+[[forbid]]
+id = "ADR0043-seed-always-same"
+adr = "0043"
+# Lượt 2 ADR-0043 (2026-12-15): câu "seed cố định nên trang LUÔN ra cùng số" sai — topic gom cụm lại mỗi ngày, seed cố
+# định chỉ bảo đảm CÙNG DỮ LIỆU ra cùng kết quả. Lỗi gặp lần 3 (audit 2026-12-14 P3, bảng so topic, thuật ngữ "Random
+# seed") → luật máy. Ca miss là câu đúng cùng từ khoá ("the same data always give the same").
+# Test hit/miss: tests/scripts/test_consistency.py
+pattern = 'seed[^.]*?(?<!same data )\balways (?:shows?|gives?) the same'
+why = "Seed cố định chỉ cho cùng kết quả trên cùng dữ liệu; topic gom cụm lại mỗi ngày nên số trên trang vẫn đổi"
+fix = "Viết 'the seed is fixed, so the same data give the same …'"
+paths = ["src/**", "docs/claude/**", "README*.md"]

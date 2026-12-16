@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import {
   ActionButton,
@@ -127,8 +127,6 @@ import {
   bm25ParamsLine,
   characterCount,
   sliderNumber,
-  LAMBDA_SLIDER,
-  NEAR_DUPLICATE_SLIDER,
   usesBm25,
   chunkingAnswer,
   chunkStats,
@@ -167,6 +165,7 @@ import {
   matchLegend,
   nonGoldKept,
   scoreText,
+  passagePreview,
   showEmoji,
   THREADS_EMOJI,
   outcomeText,
@@ -185,7 +184,7 @@ import {
 
 // Trang /rag-pipeline bản đầu (Thy chốt 2026-11-12, phạm vi + lý do: `docs/design/ui-contract-audit.md`, mục
 // "`/rag-pipeline` — trang bản đầu thu hẹp"; khối Loading thêm sau, phương án A; bản đồ pipeline thêm sau): 5 khối theo khuôn chung (Section → lựa chọn → câu trả lời + Key
-// numbers → bằng chứng → Method and limits mở sẵn), chỉ component có sẵn của AppBlock. Engine chạy trong trình duyệt
+// numbers → bằng chứng → Method and limits; trang này thu gọn sẵn — ADR-0043), chỉ component có sẵn của AppBlock. Engine chạy trong trình duyệt
 // (`lib/ragDemo/`); các bước bản đầu chưa hiện giữ mặc định của `DEFAULT_PIPELINE` (không biến đổi câu hỏi, câu ngữ
 // cảnh tắt, lọc và MMR tắt, top-N = 20, top-K = 10). PR 2b: khối Chunking riêng + công tắc câu ngữ cảnh.
 
@@ -250,9 +249,6 @@ const START: Settings = {
   mmr: DEFAULT_PIPELINE.mmr,
   lambda: DEFAULT_PIPELINE.lambda,
 };
-
-// Mặc định của K cho chữ không theo trạng thái (bảng thuật ngữ); khối 07 / 08 dùng `settings.topK`
-const K_DEFAULT = TOP_K_SLIDER.start;
 
 // Cấu hình thật sự chạy: câu tự gõ chỉ BM25, không biến đổi, không rerank, không lọc Haiku (ADR-0041 Luật chung 9 — engine ném lỗi nếu
 // nhận câu tự gõ với bước khác). Trang hiện nút theo cấu hình này; các nút không chạy được tắt kèm lý do
@@ -328,6 +324,21 @@ function translationVersions(demo: DemoFile): string {
 
 function rerankPromptVersion(demo: DemoFile): string {
   return promptVersion(demo, "rerank");
+}
+
+// Câu "Claude Haiku’s roles" (Method khối About): 4 vai cùng một phiên bản prompt → ghi một lần; khác → ghi từng vai
+function haikuRoles(demo: DemoFile): string {
+  const context = promptVersion(demo, "context");
+  const transform = promptVersion(demo, "transform");
+  const rerank = rerankPromptVersion(demo);
+  const versions = new Set([promptVersion(demo, "translate"), context, transform, rerank]);
+  const chunking = ragNumber("chunking");
+  const pre = ragNumber("transform");
+  const roles =
+    versions.size === 1
+      ? `Claude Haiku 5.5 (prompt version ${rerank}) plays four roles: translating passages for reading, writing context sentences (block ${chunking}), rewriting questions (block ${pre}) and scoring every question–passage pair from 0 to 3.`
+      : `Claude Haiku 5.5 plays four roles: translating passages for reading (${translationVersions(demo)}), writing context sentences (prompt version ${context}; block ${chunking}), rewriting questions (prompt version ${transform}; block ${pre}) and scoring every question–passage pair from 0 to 3 (prompt version ${rerank}).`;
+  return `${roles} It never writes the final answer.`;
 }
 
 // Số content unit lúc đóng băng (ADR-0037 D2: 20; ADR-0040 bỏ 1 bài bị xoá) — file demo không ghi số này
@@ -550,7 +561,7 @@ function QuestionBlock({
           points={[
             `**The question in English** (translation, for reading only): “${question.english}”`,
             // RAG PR 3a (lỗi chặn vòng 1): câu gốc chỉ được tìm khi khối 06 không thay nó; rerank luôn chấm câu gốc
-            `**Original wording** (${questionLanguage(question)}; searched unless the option chosen in block ${ragNumber("transform")} replaces it, while Expand and Step-back search it alongside the new text; always the text both rerankers score): “${question.text}”`,
+            `**Original wording** (${questionLanguage(question)}; scored by both rerankers, and searched unless block ${ragNumber("transform")} replaces it): “${question.text}”`,
             `**Correct answer:** ${goldUnitsSentence(question)} It was fixed by post id before any retrieval ran, so no score decides it.`,
           ]}
         />
@@ -700,7 +711,7 @@ function PassagesBlock({
       n={ragNumber("passages")}
       short={ragShort("passages")}
       title="What retrieval finds"
-      purpose={`Choose how the content units are cut into passages, whether the question is rewritten, which content units are searched, and how passages are retrieved and fused; the ranking below updates at once. Block ${ragNumber("post")} then reranks this list.`}
+      purpose={`Set chunking, rewriting, metadata filter and retrieval; the ranking below updates at once. Block ${ragNumber("post")} can then rerank it.`}
     >
       <div className="flex flex-col gap-5">
         <ChunkingControls
@@ -1021,7 +1032,7 @@ function PostRetrievalBlock({
       n={ragNumber("post")}
       short={ragShort("post")}
       title="Where the answer lands"
-      purpose={`Choose which steps run on block ${ragNumber("passages")}’s list, in pipeline order: reranking its top N passages, two filters, and MMR; then how many passages the final list shows (K). Each passage that reranking or MMR moved shows its rank going into that step and how far it moved.`}
+      purpose={`Choose which steps run on block ${ragNumber("passages")}’s list (reranking, two filters, MMR) and how many passages the final list shows (K). Arrows show how far reranking or MMR moved a passage.`}
     >
       <PostRetrievalControls
         settings={settings}
@@ -1474,7 +1485,9 @@ function PassageRow({
           {labels.length > 0 ? ` · ${labels.join(" · ")}` : ""}
         </span>
         {withContext ? <ContextText demo={demo} passage={passage} matcher={matcher} /> : null}
-        <PassageText demo={demo} passage={passage} unit={unit} matcher={matcher} />
+        {/* Lượt 2 (Thy 2026-12-15): khối 07 và 08 cùng luật — hạng 2 trở đi chỉ hiện đầu bản dịch; đoạn ★ và đoạn hạng
+            1 (kể cả hoà "1–2") luôn đủ */}
+        <PassageText demo={demo} passage={passage} unit={unit} matcher={matcher} preview={row.tiedFrom > 1 && !isGold} />
       </div>
     </li>
   );
@@ -1536,12 +1549,14 @@ function PassageText({
   unit,
   withTopic = true,
   matcher = null,
+  preview = false,
 }: {
   demo: DemoFile;
   passage: Passage;
   unit: Unit;
   withTopic?: boolean;
   matcher?: QueryMatcher | null; // chỉ danh sách xếp hạng truyền vào; khối Loading / Chunking không tô
+  preview?: boolean; // chỉ hiện đầu bản dịch + nút mở (khối 04, danh sách khối 07 / 08); chữ gốc luôn đủ
 }) {
   return (
     <>
@@ -1550,7 +1565,12 @@ function PassageText({
         <span className={TYPE.label}>
           English (machine translation by Claude Haiku 5.5, prompt version {promptVersion(demo, translationJob(passage))})
         </span>
-        <span className={`${TYPE.body} text-text-primary`}>{showEmoji(passage.en)}</span>
+        {preview ? (
+          // key theo chữ gốc: đổi sang đoạn khác (VD chọn P2 ở khối 04) thì đoạn mới bắt đầu ở trạng thái thu gọn
+          <TranslationPreview key={passage.text} text={showEmoji(passage.en)} />
+        ) : (
+          <span className={`${TYPE.body} text-text-primary`}>{showEmoji(passage.en)}</span>
+        )}
       </span>
       {withTopic ? (
         <UnitText
@@ -1564,6 +1584,33 @@ function PassageText({
           <span className={`${TYPE.body} text-text-primary`}>{showEmoji(passage.text)}</span>
         </span>
       )}
+    </>
+  );
+}
+
+// Bản dịch rút gọn (Lượt 2, Thy 2026-12-15): N từ đầu + "…" (`passagePreview`, cắt bằng JS để DOM chỉ chứa phần thấy —
+// máy đo W1 đếm đúng) và nút mở / thu. Bản dịch ngắn (≤ N + dư) hiện đủ, không nút. Nút là `ActionButton` (C2/C3: viền,
+// chevron, `aria-expanded`, vùng chạm 44px — C4), `aria-controls` trỏ vào đoạn chữ; tiêu điểm ở lại nút sau khi bấm
+function TranslationPreview({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const preview = passagePreview(text);
+  return (
+    <>
+      <span id={id} className={`${TYPE.body} text-text-primary`}>
+        {open || !preview.cut ? text : preview.text}
+      </span>
+      {preview.cut ? (
+        <ActionButton
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          aria-controls={id}
+          className="mt-1.5 self-start"
+        >
+          <CaretDown size={16} aria-hidden="true" className={`transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+          {open ? "Show less" : "Show full translation"}
+        </ActionButton>
+      ) : null}
     </>
   );
 }
@@ -1588,10 +1635,10 @@ function PipelineMapBlock() {
     {
       key: "indexing",
       title: "Stage 1 — Indexing",
-      note: "Prepares the content units so they can be searched, before any question is asked. Here most of it was done in advance; the BM25 word counts are rebuilt in your browser when you change the chunking.",
+      note: "Prepares the content units for search, before any question is asked.",
     },
     // NIT PR 3a commit 3: ghi chú chưa có bước biến đổi câu hỏi (bước 7)
-    { key: "generation", title: "Stage 2 — Generation", note: "Runs for each question: rewrite it if an option is chosen, find, then rerank, filter or reorder if those steps are on, then (in a full RAG system) write an answer." },
+    { key: "generation", title: "Stage 2 — Generation", note: "Runs for each question, from optional rewriting to (in a full RAG system) the answer." },
   ] as const;
   return (
     <Section
@@ -1666,7 +1713,6 @@ function PipelineMapBlock() {
         ]}
         limits={[
           "The reference project lets you pick among many tools at each step (several PDF loaders and vector databases, for example); this demo has one source and precomputed scores, so its choices are narrower.",
-          "Steps 10 and 11 are left out by design: this page is kept to ranked passages so retrieval can be seen directly. Answering followers is the job of a future chatbot, built only after the knowledge base passes its quality checks.",
         ]}
       />
     </Section>
@@ -1702,11 +1748,10 @@ function LoadingBlock({ demo }: { demo: DemoFile }) {
       <AnswerRow
         answer={`${count(units.length)} content units were loaded, ${count(posts)} posts in all: each content unit is an opening post plus the follow-up posts its author added in the same thread.`}
         points={[
-          "**Source:** the Threads API (Meta’s official interface) returns the author’s posts and replies; a scheduled job stores them in a SQLite database about every 4 hours, and this demo reads a frozen copy.",
-          // ADR-0004 quyết định 1 (`src/processing/thread_reconstruction.py:49#reaches_root`): mọi mắt xích là post của tác
-          // giả — code-reviewer + copy-reviewer: câu "lần ngược về post mở đầu" thiếu điều kiện này là luật lỏng cũ.
-          // copy-reviewer 2026-11-12: "whose" từng gắn nhầm vào "the author"
-          "**One thread, one content unit:** a follow-up post is one of the author’s replies whose chain of “replied to” links leads back to the opening post through the author’s own posts only. Comments from other people, and the author’s answers to them, are left out.",
+          "**Source:** the author’s posts and replies, read from the Threads API (Meta’s official interface); this demo reads a frozen copy.",
+          // Lượt 2 (2026-12-15): luật chuỗi "replied to" chỉ qua post của chính tác giả (ADR-0004 quyết định 1) chỉ còn ở
+          // Method "Assemble" — chỗ chính; ANSWER ngay trên đã nói "opening post plus follow-up posts"
+          "**Left out:** comments from other people, and the author’s answers to them.",
           `**Frozen:** the channel’s ${FROZEN_UNITS} most recent content units on Nov 5, 2026, each locked by its id, length and a SHA-256 hash. The author later deleted one of them from Threads, so ${count(units.length)} remain; before each publish the text is checked against Threads again.`,
           `**Text only, in its original form:** images and videos are not read, and the text keeps its case and its Vietnamese diacritics. Emoji that exist only on Threads come back from the API as the character ${THREADS_EMOJI} (checked against the Threads app on one post), so the page shows them as **[emoji]**.`,
         ]}
@@ -1809,7 +1854,7 @@ function LoadingBlock({ demo }: { demo: DemoFile }) {
           {
             title: "Collect",
             plain:
-              "A scheduled job reads the author’s posts and replies from the Threads API and stores them in SQLite about every 4 hours, while the author’s laptop is on.",
+              "A scheduled job reads the author’s posts and replies from the Threads API and stores them in SQLite about every 4 hours, while the author’s laptop is awake.",
           },
           {
             title: "Assemble",
@@ -1822,7 +1867,6 @@ function LoadingBlock({ demo }: { demo: DemoFile }) {
           },
         ]}
         limits={[
-          "Only the text of the posts is used: images and videos are not read.",
           "Comments from other people are not stored at all.",
           "A post edited on Threads after the freeze is not updated here; the publish check stops instead, and the author decides.",
         ]}
@@ -1924,10 +1968,10 @@ function TransformBlock({
           // copy-reviewer vòng 1: ý "How it works" lặp câu dưới nút → bỏ. Lỗi chặn: expand thêm từ tiếng Pháp / Anh, câu
           // gốc giữ ngôn ngữ của nó (Q6 tiếng Pháp)
           // NIT PR 3a commit 3: "an expansion" ≠ nhãn nút "Expand"; "on purpose" → lý do thật (prompt `TRANSFORM_SYSTEM`)
-          "**Language:** Claude Haiku writes its queries in Vietnamese, the main language of the posts, whatever the language of the question; they can keep French or English terms the posts might use, and the Expand list adds some because its prompt asks for them. The original question, when it is searched, keeps its own language.",
+          "**Language:** Claude Haiku writes its queries in Vietnamese, the posts’ main language, and may include French or English terms; the original question, when it is searched, keeps its own language.",
           pending.transformed
             ? "**Dense similarity:** not computed yet for rewritten queries in this demo file, so with a rewrite Dense shows “in progress” and Hybrid ranks by BM25 alone."
-            : `**Each retriever:** whichever retrievers are chosen in block ${ragNumber("passages")} search every query; with several queries, each retriever merges its own lists by rank before Hybrid combines BM25 and dense.`,
+            : null,
         ]}
         keyNumbers={[
           {
@@ -2018,7 +2062,7 @@ function TransformBlock({
           // demo: mọi câu Haiku viết cho Q1 nói về tiền cọc, trừ step-back (tranh chấp người thuê – chủ nhà nói chung)
           "A rewrite can change what is asked. Q1, typed without diacritics, asks about heating, yet the rewrite, expansion, HyDE post, other phrasings and sub-questions Claude Haiku wrote for it are all about getting a deposit back; its step-back question is about tenant–landlord disputes in general.",
           // ADR-0041 Luật chung 4 + UI-0041-step-order cột E: "trang ghi rõ" (consistency-auditor PR 3a vòng 1)
-          "HyDE was designed for dense retrieval (Gao et al., 2022); searching the made-up post with BM25 as well is a variant.",
+          "HyDE was designed for dense retrieval (Gao et al., 2022), averaging the vectors of several made-up passages and of the question; searching one made-up post alone, with BM25 as well, is this page’s variant.",
           "Expand searches the question and the expansion as two lists merged by rank, not as one joined text; that way was chosen after looking at the ranks on these same questions, not fixed in advance.",
           "The HyDE post is made up and can be wrong; it is only searched with, never shown as an answer.",
           `With ${demo.questions.length} fixed questions, the page shows what each option does, not which one is best.`,
@@ -2123,7 +2167,6 @@ function ChunkingBlock({
       <AnswerRow
         answer={chunkingAnswer(way, units.length, stats.count, spread?.median ?? null)}
         points={[
-          `**How it cuts:** ${WAYS_SHOWN[way].sentence}`,
           spread === null
             ? null
             : `**Shortest and longest:** ${count(spread.min)} and ${count(spread.max)} characters; short passages are shown as they are.`,
@@ -2248,7 +2291,6 @@ function ChunkingBlock({
         limits={[
           "Lengths are in characters, not in model tokens.",
           "Fixed windows and Recursive 500 can leave a short last passage, and Semantic can leave very short ones; they are shown as they are.",
-          "The rerankers never see the context sentence: they score the passage alone.",
           ...(pending.context
             ? ["Dense similarity for passages with their context sentence is not computed yet; it is planned for a later version."]
             : []),
@@ -2340,9 +2382,8 @@ function EmbeddingBlock({ demo, way }: { demo: DemoFile; way: Way }) {
             : `Between any two of the ${count(units.length)} content units, cosine similarity runs from ${cosineText(whole.low.value)} to ${cosineText(whole.high.value)}, with a median of ${cosineText(whole.median)}.`
         }
         points={[
-          `**Embedding:** before the demo was published, OpenAI ${embedding} turned every passage into a vector, a list of numbers in which texts with a similar meaning point in a similar direction.`,
-          "**Cosine similarity:** compares the directions of two vectors; 1 means the same direction. It is a relative measure, not a share of meaning in common, so read the cells against each other.",
-          `**Where it is used:** dense retrieval ranks the passages by the cosine between the question and each passage (block ${ragNumber("passages")}).`,
+          `**Embedding:** OpenAI ${embedding} turned every passage into a vector in advance.`,
+          "**Cosine similarity:** 1 means two vectors point the same way. It is a relative measure, not a share of meaning in common, so read the cells against each other.",
         ]}
         keyNumbers={
           whole === null
@@ -2415,7 +2456,7 @@ function EmbeddingBlock({ demo, way }: { demo: DemoFile; way: Way }) {
                     <span className={`${TYPE.mono} font-semibold text-text-primary`}>
                       chosen passage · #{unitNumber(chosen.unit)} · passage {chunks.indexOf(chosen) + 1} of {chunks.length}
                     </span>
-                    <PassageText demo={demo} passage={demo.passages[chosen.passage]} unit={unit} />
+                    <PassageText demo={demo} passage={demo.passages[chosen.passage]} unit={unit} preview />
                   </div>
                   <ol className="m-0 flex list-none flex-col p-0">
                     {neighbours.map((neighbour, i) => {
@@ -2437,7 +2478,7 @@ function EmbeddingBlock({ demo, way }: { demo: DemoFile; way: Way }) {
                             <span className={TYPE.label}>
                               #{unitNumber(chunk.unit)} · {chunk.unit === chosen.unit ? "same content unit" : "another content unit"}
                             </span>
-                            <PassageText demo={demo} passage={demo.passages[chunk.passage]} unit={owner} />
+                            <PassageText demo={demo} passage={demo.passages[chunk.passage]} unit={owner} preview />
                           </div>
                         </li>
                       );
@@ -2676,11 +2717,13 @@ function AboutBlock({ demo }: { demo: DemoFile }) {
       <AnswerRow
         answer={`An illustration of how retrieval steps behave, not an evaluation: ${demo.units.length} content units and ${demo.questions.length} questions are far too few to say which setup is best.`}
         points={[
-          `**The correct answers stay as fixed in advance.** Of the ${count(partly.pairs)} question–passage pairs outside the fixed answers, Claude Haiku rated ${count(partly.total - partly.top)} of them 2 (“partly answers”) and ${partly.top === 0 ? "none" : count(partly.top)} ${LLM_MAX_SCORE} (“answers directly”). Some do answer in part, others are Haiku mistakes${examplesPointer(examples.length)}. These ${count(partly.total)} pairs are still not marked as ★ correct answer.`,
+          `**The correct answers stay fixed.** Of the ${count(partly.pairs)} question–passage pairs outside them, Claude Haiku rated ${count(partly.total - partly.top)} “partly answers” (2) and ${partly.top === 0 ? "none" : count(partly.top)} “answers directly” (${LLM_MAX_SCORE}). Some do answer in part, others are Haiku mistakes${examplesPointer(examples.length)}; none is marked ★.`,
           // copy-reviewer 2026-11-12: bản dịch còn giữ cả từ tiếng Pháp (logement, classe énergétique…); 2026-11-25:
           // chỉ tên hãng Việt giữ tiếng Việt (Gant, Tommy thì không) — "Thiên Long" còn trong bản dịch của 7 đoạn (đo
           // 2026-11-25), UI-0040-honest-data-notes bắt buộc nêu tên hãng
-          "**English text is machine translation.** Dish names and Vietnamese brand names (such as Thiên Long pens) stay in Vietnamese, and French words the author used (such as logement or déstockage) often stay in French. A passage that starts mid-sentence sometimes keeps a few Vietnamese words.",
+          // Lượt 2 (Thy chọn Q3 2026-12-15): mỗi đoạn được dịch riêng một lần → 2 đoạn chồng nhau (khối 02 / 03) có thể ra
+          // 2 bản dịch khác chữ cho cùng chữ gốc (ml-review 0b / W10)
+          "**English text is machine translation, one passage at a time, so overlapping passages can read differently.** Dish names and Vietnamese brand names (such as Thiên Long pens) stay in Vietnamese, and French words the author used (such as logement or déstockage) often stay in French. A passage that starts mid-sentence sometimes keeps a few Vietnamese words.",
           <>
             <strong className="font-semibold text-text-primary">Credit:</strong> the page follows the structure of the open-source{" "}
             <a
@@ -2702,12 +2745,12 @@ function AboutBlock({ demo }: { demo: DemoFile }) {
             term: "extra-partly",
             // nhãn ngắn: ở 375 chữ dài tràn mép hộp 18px (ux-shots L2, 2026-11-25); nghĩa đủ ở `note` ngay dưới
             share: { part: partly.total, whole: partly.pairs, of: `${count(partly.pairs)} other pairs` },
-            note: `Question–passage pairs outside the fixed answers that Claude Haiku rated 2 or more. The ${count(partly.pairs)} are ${pairs}.`,
+            note: "Question–passage pairs outside the fixed answers that Claude Haiku rated 2 or more.",
           },
         ]}
         below={
           <div className="flex flex-col gap-6">
-            <SubSection title="From this demo to the chatbot" note="Only the demo exists today; the knowledge base comes next, then the chatbot.">
+            <SubSection title="From this demo to the chatbot" note="Only the demo exists today; the knowledge base comes next and must pass its test before the chatbot.">
               <PathTable demo={demo} />
             </SubSection>
             {examples.length > 0 ? (
@@ -2756,7 +2799,9 @@ function AboutBlock({ demo }: { demo: DemoFile }) {
             // code-reviewer vòng 1: file còn câu ngữ cảnh + câu hỏi biến đổi (gồm HyDE) do Haiku viết — nói rõ trang chưa dùng
             // PR 2b: câu ngữ cảnh nay là vai thứ 3 (công tắc ở khối Chunking); RAG PR 3a: câu biến đổi là vai thứ 4
             // (khối Pre-retrieval)
-            plain: `On this page, Claude Haiku 5.5 plays four roles: translating every passage for reading (${translationVersions(demo)}), writing the context sentence of every passage that is not a whole content unit (prompt version ${promptVersion(demo, "context")}; block ${ragNumber("chunking")}), rewriting each question for searching (prompt version ${promptVersion(demo, "transform")}; block ${ragNumber("transform")}), and scoring every question–passage pair from 0 to 3 (prompt version ${rerankPromptVersion(demo)}). It never writes the final answer: the page only ranks passages from the channel.`,
+            // Lượt 2 (2026-12-15, ml-review W6): gộp một "(prompt version X)" CHỈ khi cả 4 vai cùng phiên bản; khác nhau
+            // thì ghi phiên bản từng vai. Câu đếm 4.012 cặp dời từ ghi chú Key number "43" xuống đây (S16)
+            plain: `${haikuRoles(demo)} The ${count(partly.pairs)} pairs outside the fixed answers are ${pairs}.`,
           },
         ]}
         limits={[
@@ -2782,25 +2827,24 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           id: "rag",
           term: "RAG",
           plain:
-            "Retrieval-augmented generation: a system first retrieves passages relevant to a question, then a language model writes an answer from them. This page shows only the retrieval part; it ranks passages and writes no answer.",
+            "Retrieval-augmented generation: a system first retrieves passages relevant to a question, then a language model writes an answer from them.",
         },
         {
           id: "content-unit",
           term: "Content unit",
           // copy-reviewer vòng 1: trang này đếm "posts" trong một content unit → "One post" tự mâu thuẫn; /topics giữ
           // câu của nó (gọi phần sau là "follow-up parts")
-          plain: `One thread as the author published it: the opening post plus the follow-up posts the author added in the same thread. Replies to followers are left out. This demo searches ${count(demo.units.length)} frozen content units.`,
+          plain: "One thread as the author published it: the opening post plus the follow-up posts the author added in the same thread, without replies to followers.",
         },
         {
           id: "passage",
           term: "Passage",
-          plain:
-            "A piece of a content unit that retrieval scores and ranks. The chunking method decides how a content unit is cut into passages; with “No chunking”, a passage is the whole content unit.",
+          plain: "A piece of a content unit, cut by the chosen chunking method, that retrieval scores and ranks.",
         },
         {
           id: "chunking",
           term: "Chunking",
-          plain: `Cutting each content unit into passages. The page offers ${WAYS.length} methods; the method changes how many passages there are and how long they are. Block ${ragNumber("chunking")} compares them.`,
+          plain: `Cutting each content unit into passages; block ${ragNumber("chunking")} compares the ${WAYS.length} methods.`,
         },
         {
           id: "context-sentence",
@@ -2811,7 +2855,7 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           id: "precomputed",
           term: "Precomputed",
           plain:
-            "Model scores (dense similarity, cross-encoder, Claude Haiku) computed once in advance and stored in the demo file. Your browser ranks and sorts them; it never calls a model.",
+            "Model scores (dense similarity, cross-encoder, Claude Haiku) computed once in advance and stored in the demo file, so your browser never calls a model.",
         },
       ],
     },
@@ -2822,43 +2866,43 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "bm25",
           term: "BM25",
-          plain: `A keyword score: a passage scores higher the more of the query’s words it contains (each repeat adds less); rare words weigh more, and long passages are scored down. The query is the question as searched: as typed, or a rewrite from block ${ragNumber("transform")}. A passage that shares no word with the query scores 0 and is not ranked. Formula: block ${ragNumber("passages")}, Method.`,
+          plain: "A keyword score: a passage scores higher the more of the query’s words it contains (each repeat adds less); rare words weigh more, and long passages are scored down. A passage that shares no word with the query scores 0 and is not ranked.",
         },
         // PR 2b commit 3 (NIT copy-reviewer): mục cũ "Embedding, dense similarity" chỉ định nghĩa cosine câu hỏi–đoạn,
         // trong khi khối Embedding so đoạn với đoạn → 2 mục: thước đo chung, rồi cách dense retrieval dùng nó
         {
           id: "embedding",
           term: "Embedding, cosine similarity",
-          plain: `An embedding turns a text into a vector (a list of numbers) so that texts with similar meaning get vectors pointing in similar directions. Cosine similarity compares the directions of two vectors: 1 means the same direction, and higher means closer in meaning. Block ${ragNumber("embedding")} uses it to compare content units and passages with each other.`,
+          plain: "An embedding turns a text into a vector (a list of numbers) so that texts with similar meaning get vectors pointing in similar directions. Cosine similarity compares the directions of two vectors: 1 means the same direction, and higher means closer in meaning.",
         },
         {
           id: "dense",
           term: "Dense similarity",
           plain:
-            "The cosine similarity between the question’s vector and a passage’s vector. Dense retrieval ranks passages by it, so a passage close in meaning can rank high even with no word in common with the question.",
+            "The cosine similarity between the question’s vector and a passage’s vector: a passage close in meaning can rank high with no word in common.",
         },
         // RAG PR 4a commit 4 (NIT vòng 2 commit 1): câu cũ "by rank, not by score" sai từ khi có weighted / DBSF
         {
           id: "hybrid",
           term: "Hybrid",
-          plain: `Combines the BM25 list and the dense list into one. By default it combines them by rank, with reciprocal rank fusion (RRF): each list gives a passage 1 ÷ (${RRF_K} + its rank), and the two values are added. Weighted fusion and DBSF combine them by score instead.`,
+          plain: "Combines the BM25 list and the dense list into one: by rank with reciprocal rank fusion (RRF, the default), or by score with weighted fusion or DBSF.",
         },
         {
           id: "score-fusion",
           term: "Weighted fusion, DBSF",
-          plain: `Two ways to combine the BM25 and dense lists by score, chosen in block ${ragNumber("passages")} when retrieval is Hybrid. Weighted fusion rescales each list’s scores to 0–1 and adds them, with weight α on the dense score and 1 − α on BM25. Distribution-based score fusion (DBSF) rescales each list by its own mean and spread, as the Qdrant vector database does, and adds the two. Formulas: block ${ragNumber("passages")}, Method.`,
+          plain: "Two ways to combine the BM25 and dense lists by score: weighted fusion rescales each list to 0–1 and adds them with weights; distribution-based score fusion (DBSF) rescales each list by its own mean and spread, as Qdrant does, and adds them.",
         },
         {
           id: "metadata-filter",
           term: "Metadata filter",
-          plain: `Keeps only the passages whose topic, month or part of the thread matches what you select in block ${ragNumber("passages")}, before retrieval ranks them. It removes passages from the list; it does not change any passage’s BM25 score or cosine similarity.`,
+          plain: `Keeps only the passages whose topic, month or part of the thread matches what you select in block ${ragNumber("passages")}, before retrieval ranks them.`,
         },
         // RAG PR 3a: khối 06 Pre-retrieval
         {
           id: "rewriting",
           term: "Question rewriting",
           // NIT PR 3a commit 3: "Changing the question" lệch Expand / Step-back (chỉ thêm câu); bản expand là danh sách từ
-          plain: `Searching other texts instead of the question, or as well as it (block ${ragNumber("transform")}): a rewrite meant to be clearer, a list of related terms, a HyDE post, other phrasings, sub-questions or a broader question, all written in advance by Claude Haiku. Also called pre-retrieval or query transformation.`,
+          plain: `Searching texts Claude Haiku wrote in advance from the question, instead of it or as well as it (block ${ragNumber("transform")}); also called pre-retrieval or query transformation.`,
         },
         {
           id: "hyde",
@@ -2866,21 +2910,21 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           // NIT PR 3a commit 3: trích nguồn + nói rào (bài báo không nói "closer to"; researcher kiểm arXiv 2212.10496
           // 2026-12-09) + nói BM25 cũng tìm bằng bài giả
           plain:
-            // copy-reviewer vòng 1 (chặn, researcher kiểm §3.2 ar5iv 2026-12-09): bài báo lấy trung bình vector của N bài
-            // giả + vector câu hỏi (phương trình 8) — trang tìm bằng một bài giả, không kèm câu hỏi
-            "Hypothetical Document Embeddings (Gao et al., 2022): a short made-up passage that would answer the question is searched in its place. The idea is that an answer-shaped text tends to land among the real passages that answer, even when some of its details are wrong. The paper averages the vectors of several made-up passages and of the question, for dense search; this page searches one made-up post alone, with BM25 as well, and never shows it as an answer.",
+            // Lượt 2 (2026-12-15): câu "bài báo lấy trung bình vector của N bài giả + vector câu hỏi" (researcher kiểm §3.2
+            // ar5iv 2026-12-09, phương trình 8) dời sang Limits Method khối 06 — chỗ chính của giới hạn
+            "Hypothetical Document Embeddings (Gao et al., 2022): a short made-up passage that would answer the question is searched in its place.",
         },
         {
           id: "merge",
           term: "Merging several queries",
-          plain: `When an option gives several queries, each is searched and each retriever merges its own lists the way Hybrid’s RRF fusion does: each list gives a passage 1 ÷ (${RRF_K} + its rank), and the values are added.`,
+          plain: "When an option gives several queries, each is searched and each retriever merges its own lists by rank, with the same RRF formula as Hybrid.",
         },
         {
           id: "tie",
           term: "Tie, rank range",
           // 3 reviewer vòng 1: phải khớp ngoại lệ Haiku của Method khối 04 và chú giải "Tied" (`rerankHaiku`)
-          plain:
-            "Passages whose scores are equal after rounding to 6 decimals share a rank range such as “3–4”, because no order between them is more correct. The exception is Claude Haiku reranking: equal Haiku scores keep the order of the step before, so they share a range only if they were already tied there.",
+          // Lượt 2 (ml-review mục 3): câu cũ thiếu MMR — MMR hoà ở một lượt vẫn giữ thứ tự bước trước (Method 08)
+          plain: `Passages whose scores are equal after rounding to 6 decimals share a rank range such as “3–4”; after Claude Haiku reranking and MMR, equal scores keep the order of the step before (block ${ragNumber("post")}).`,
         },
       ],
     },
@@ -2894,7 +2938,7 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
           term: "Top-N",
           // copy-reviewer vòng 2: khớp `rerankBlockSize` + Method khối 04 — nhóm hoà ở mốc N được rerank cả nhóm
           // RAG PR 4a commit 2: N là thanh kéo của khối 08 → K > N thì đoạn "not reranked" hiện được
-          plain: `How many passages at the top of the retrieval list a reranker rescores: N, set in block ${ragNumber("post")} (${TOP_N_SLIDER.start} by default, a design choice), plus any passages tied with the Nth. Passages below them keep their order and score and are marked “not reranked”.`,
+          plain: `How many passages at the top of the retrieval list a reranker rescores (N, set in block ${ragNumber("post")}), plus any passages tied with the Nth.`,
         },
         {
           id: "cross-encoder",
@@ -2905,23 +2949,23 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "haiku-score",
           term: "Claude Haiku score",
-          plain: `A score from 0 to 3 that Claude Haiku 5.5 gave each question–passage pair: 0 not about the question’s topic, 1 same topic but no help, 2 partly answers, 3 answers directly. ${keep} or more is labelled “keep” (a design choice). The label itself removes no passage; the Haiku relevance filter in block ${ragNumber("post")} is the step that drops passages below ${keep}.`,
+          plain: "A score from 0 to 3 that Claude Haiku 5.5 gave each question–passage pair: 0 not about the question’s topic, 1 same topic but no help, 2 partly answers, 3 answers directly.",
         },
         // RAG PR 4a commit 4: 3 bước mới của khối 08 (commit 3). Chữ theo Method khối 08 (`postMethodSteps`)
         {
           id: "haiku-filter",
           term: "Haiku relevance filter",
-          plain: `Drops every passage whose Claude Haiku score is below ${keep}, across the whole list. It is a separate step from Haiku reranking and works with any reranking choice; the passages left keep their order.`,
+          plain: `Drops every passage whose Claude Haiku score is below ${keep}, across the whole list; it is a separate step from Haiku reranking.`,
         },
         {
           id: "near-duplicate",
           term: "Near-duplicate filter",
-          plain: `Goes down the list and drops a passage whose cosine similarity with a passage already kept above it reaches the threshold (${sliderNumber(NEAR_DUPLICATE_SLIDER.start)} by default, a design choice). Of two near-duplicates, only the one listed lower can be dropped because of the other.`,
+          plain: "Goes down the list and drops a passage whose cosine similarity with a passage already kept above it reaches the threshold.",
         },
         {
           id: "mmr",
           term: "MMR (maximal marginal relevance)",
-          plain: `Reorders the list one pick at a time (with reranking on, only the reranked passages): each pick is the passage that best balances relevance against similarity to the passages already picked, with λ setting the balance (${sliderNumber(LAMBDA_SLIDER.start)} by default, a design choice; 1 means relevance only). It moves passages but drops none.`,
+          plain: "Reorders the list (with reranking on, only the reranked passages) one pick at a time, each pick balancing relevance against similarity to the passages already picked (λ sets the balance); it moves passages but drops none.",
         },
       ],
     },
@@ -2932,43 +2976,42 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
         {
           id: "correct-answer",
           term: "Correct answer (★)",
-          plain:
-            "The content units that answer a question, fixed by post id before any retrieval ran. A passage is marked ★ when it belongs to one of them; for Q5 and Q8 it must also overlap the part of the text that holds the answer.",
+          plain: "The content units that answer a question, fixed by post id before any retrieval ran.",
         },
         {
           id: "answer-rank",
           term: "Correct answer rank",
-          plain: `The rank of the best-ranked correct passage in the full ranked list, before the top-K cut. When the answer needs 2 content units, it is the rank of the one found later. Block ${ragNumber("passages")} gives it after retrieval, block ${ragNumber("post")} on the final list.`,
+          plain: "The rank of the best-ranked correct passage in the full ranked list, before the top-K cut; when the answer needs 2 content units, the rank of the one found later.",
         },
         {
           id: "top-k",
           term: "Top-K",
-          plain: `How many passages a list shows: the first K, set in block ${ragNumber("post")} (${K_DEFAULT} by default, a design choice). Passages tied with the Kth are shown too, marked “tied across the cut”.`,
+          plain: `How many passages a list shows: the first K (set in block ${ragNumber("post")}), plus passages tied with the Kth, marked “tied across the cut”.`,
         },
         // RAG PR 4a commit 4 (NIT vòng 1 commit 2: thiếu mục cho "rerank: 15 ▲ 14")
         {
           id: "rank-going-in",
           term: "Rank going in, arrow (▲ / ▼)",
-          plain: `A mark such as “rerank: 15 ▲ 14” on a passage in block ${ragNumber("post")}: the passage was 15th in the list reranking received and moved up 14 places. Only reranking and MMR reorder the list, so only they leave a mark; ▼ means down. Filters only drop passages and leave no mark.`,
+          plain: `A mark such as “rerank: 15 ▲ 14” in block ${ragNumber("post")}: the passage was 15th in the list reranking received and moved up 14 places (▼ means down); only reranking and MMR leave one.`,
         },
         // RAG PR 4b commit 3: khối 09 A/B (luật: ADR-0041 đoạn "So A/B" + ADR-0042)
         {
           id: "ab-compare",
           term: "A/B comparison, no clear winner",
           // Review vòng 1 (chặn, cả 3 reviewer): kể ĐỦ 5 lý do của `NoWinnerReason` (`answer.ts`)
-          plain: `Block ${ragNumber("compare")} runs the same question with two sets of settings: A, kept with a button, and B, the page as it is now. The side that ranks the correct answer higher wins. “No clear winner” is one of five cases: the two rank ranges overlap; neither side ranks the correct answer; one side has no rank yet (in progress); one side used BM25 only while the other used dense similarity; or the two sides use different chunking methods, so a rank does not mean the same on both sides.`,
+          plain: `Block ${ragNumber("compare")} ranks the same question with settings A and B; the side that ranks the correct answer higher wins. “No clear winner” is one of five cases: the two rank ranges overlap; neither side ranks the correct answer; one side has no rank yet (in progress); one side’s Hybrid fell back to BM25 only while the other used dense similarity; or the two sides use different chunking methods.`,
         },
         // RAG PR 3b commit 3
         { id: "matched-word", term: MATCH_NAME, plain: MATCH_TERM },
         {
           id: "extra-partly",
           term: "Extra “partly answers”",
-          plain: `Question–passage pairs outside the fixed answers that Claude Haiku rated ${keep} or more. Some do answer in part, others are Haiku mistakes; the fixed answers are not changed.`,
+          plain: `Question–passage pairs outside the fixed answers that Claude Haiku rated ${keep} or more.`,
         },
         {
           id: "placeholders",
           term: "[emoji], [French flag]",
-          plain: `Placeholders in the text shown on this page. [emoji] stands for an emoji that exists only on Threads and comes back from the API as the character ${THREADS_EMOJI}; [French flag] stands for a flag that some systems show as two letters. The stored text and the scores keep the original characters.`,
+          plain: "Display placeholders: [emoji] stands for an emoji that exists only on Threads, [French flag] for a flag some systems show as two letters; the stored text and scores keep the original characters.",
         },
       ],
     },
@@ -3005,9 +3048,9 @@ function TermsBlock({ demo }: { demo: DemoFile }) {
       n={ragNumber("terms")}
       short={ragShort("terms")}
       title="Terms used on this page"
-      purpose="Each term in plain words, in the order the page uses them; the formulas sit in the Method part of each block, except the two measures of group 5, which no block computes."
+      purpose="Each term in plain words, in page order; formulas are in each block’s Method, except group 5."
     >
-      <TermGroups intro="Every term means exactly this everywhere on the page." groups={groups} />
+      <TermGroups groups={groups} />
     </Section>
   );
 }

@@ -1,6 +1,6 @@
 # ADR-0032: Landing dùng lại khối của trang app, một tên "content units", 3 điều chỉnh sổ luật
 
-- **Trạng thái**: Accepted
+- **Trạng thái**: Accepted — Proof dùng lại khối /topics (mục 1) nay ở bản gọn X9 trên landing (ADR-0043)
 - **Ngày**: 2026-11-01
 - **Người quyết**: Thy (chọn qua câu hỏi 2026-11-01 trong lúc làm PR 2b của sổ luật UI: ngoại lệ T5 cho panel hero,
   câu hỏi làm tiêu đề panel hero, hero không hộp Key numbers, panel Proof dùng lại bản /topics + câu hỏi "differ", bản
@@ -25,19 +25,19 @@
 ## Quyết định
 
 1. **Landing dùng lại chính các khối của trang app** (C2): ngữ cảnh `LandingBlocks`
-   (`src/dashboard/src/components/AppBlock.tsx:25#LandingBlocks`) đổi hình khối theo tầng B — tiêu đề lùi 1 cấp (X1, component tiêu
-   đề `H`, `:43#H`), panel bo 20px (X3), "Method and limits" thu gọn sẵn (X5), link thuật ngữ trỏ sang bảng thuật ngữ của
-   /topics (`TermMore`, `:690#TermMore`), số + tên ngắn của khối theo id. Section Proof (`LandingProofSection.tsx:23#LandingProof`) = 3 khối
+   (`src/dashboard/src/components/AppBlock.tsx:27#LandingBlocks`) đổi hình khối theo tầng B — tiêu đề lùi 1 cấp (X1, component tiêu
+   đề `H`, `:52#H`), panel bo 20px (X3), "Method and limits" thu gọn sẵn (X5), link thuật ngữ trỏ sang bảng thuật ngữ của
+   /topics (`TermMore`, `:711#TermMore`), số + tên ngắn của khối theo id. Section Proof (`LandingProofSection.tsx:23#LandingProof`) = 3 khối
    của /topics: chủ đề + bản đồ 3D nhiều màu (`TopicProfilePanel`, bỏ bảng mọi content unit, `TopicsView.tsx:151#TopicProfilePanel`),
    topic so với kênh (`TopicEngagementPanel`, `LandingProof.tsx:39#TopicEngagementPanel` — câu hỏi "differ" như /topics), độ bền
-   (`StabilityPanel`, `TopicsView.tsx:627#StabilityPanel`). Bản landing riêng của panel engagement và panel cấu trúc bỏ.
+   (`StabilityPanel`, `TopicsView.tsx:633#StabilityPanel`). Bản landing riêng của panel engagement và panel cấu trúc bỏ.
 2. **Panel hero theo khuôn khối chung**: tiêu đề = chính câu hỏi (h3 26px), câu trả lời trong khung ANSWER trải hết bề
    rộng, không hộp Key numbers (dải 4 số phía trên đã đủ), nút chọn tập so sánh là `ToggleGroup` "Compare with", Method
    có từng bước + công thức (`LandingHero.tsx:154#example`; từ 2026-11-02 thân panel là component chung
-   `src/dashboard/src/components/UnitVsChannel.tsx:383#MethodSection`, dùng cả ở khối 02 của /analytics).
+   `src/dashboard/src/components/UnitVsChannel.tsx:380#MethodSection`, dùng cả ở khối 02 của /analytics).
 3. **Sổ luật thêm 3 điểm**:
    - ngoại lệ T5 duy nhất (§3b X7): tiêu đề khối của panel hero landing (`[data-ux="hero-panel"]`) được nằm ngay dưới
-     display-1 — máy đo chỉ cho chính tiêu đề đầu tiên của panel đó (`scripts/ux-shots.mjs:188#heroTitle`, 3 trang mẫu trong
+     display-1 — máy đo chỉ cho chính tiêu đề đầu tiên của panel đó (`scripts/ux-shots.mjs:211#heroTitle`, 3 trang mẫu trong
      `ux-shots-fixtures.mjs`);
    - ngoại lệ **X8**: chữ căn giữa của hero và khối CTA cuối giới hạn ~640–720px vì độ dài dòng (ngoại lệ của L5); chữ
      căn trái của các section trải hết bề rộng;

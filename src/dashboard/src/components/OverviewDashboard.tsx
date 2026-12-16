@@ -106,7 +106,7 @@ export function OverviewDashboard({
         n="01"
         short={shortOf(OVERVIEW_SECTIONS, "window")}
         title="How did the channel do in the window you choose?"
-        purpose="Drag the window on the chart just below, or pick a preset: every number in blocks 01 and 02 is recomputed for that window."
+        purpose="Drag the window on the chart or pick a preset; blocks 01 and 02 then describe that window."
       >
         {/* Biểu đồ + thanh kéo ngay dưới đầu khối (Thy 2026-11-01): kéo tới đâu, số ngay bên dưới đổi theo — không phải
             cuộn lên xem lại. Sau đó: dải hero → câu trả lời + Key numbers → Method */}
@@ -142,16 +142,16 @@ export function OverviewDashboard({
           steps={[
             {
               title: "Window",
-              plain: "The days between the two handles, both included. The chart starts at the channel's first content unit; earlier days, with no content units yet, are not shown. The presets select the last 30, 60 or 90 days with account views; Peak week selects the 7 consecutive days with the most account views.",
+              plain: "The days between the two handles, both included. The chart starts at the channel's first content unit. Presets pick the last 30, 60 or 90 days with account views; Peak week picks the 7 consecutive days with the most account views.",
             },
             {
               title: "Account views",
-              plain: "The whole account's daily views as Threads reports them, summed over the window (V: views in the window; d: each day in it). They are not the views of the content units listed in block 02.",
+              plain: "The whole account's daily views, summed over the window (V: views in the window; d: each day in it).",
               formula: "V = Σ_d views_d",
             },
             {
               title: "Which day",
-              plain: "The Threads API gives the account's views only as one total per day, and its days run on Pacific time (California). So each chart day starts at midnight Pacific, which is 9 am in Paris for most of the year. A content unit falls in a window by the day it was published in Paris time: the date printed under it in block 02.",
+              plain: "The Threads API gives account views only as one total per day, on Pacific time. Each chart day starts at midnight Pacific, 9 am in Paris for most of the year. A content unit falls in a window by its Paris publish date, printed under it in block 02.",
               formula: [
                 "chart day = calendar date in America/Los\\_Angeles",
                 "content unit day = publish date in Europe/Paris",
@@ -160,30 +160,25 @@ export function OverviewDashboard({
             },
             {
               title: "Rates",
-              plain: "Each rate divides the opening post's interactions by its views, so content units with few and many views can be compared on the same scale.",
-              formula: [
-                "engagement rate = (likes + replies + reposts + quotes) ÷ views × 100",
-                "share rate = (reposts + quotes) ÷ views × 100",
-                "conversation rate = replies ÷ views × 100",
-              ],
+              // Công thức 3 rate chỉ ở thẻ khối 03 (Thy chọn A 2026-12-15, W2: khối 03 là bảng thuật ngữ chỉ số của trang)
+              plain: "The three rates and their formulas are in block 03.",
             },
             {
               title: "Median and middle half",
-              plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); its width, Q₃ − Q₁, is the interquartile range (IQR); this page shows the range itself, Q₁ to Q₃.",
+              plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from Q₁ (25th percentile) to Q₃ (75th), the range shown; its width, Q₃ − Q₁, is the interquartile range (IQR). n counts content units with recorded views.",
               formula: ["middle half = [ Q_1 , Q_3 ]", "IQR = Q_3 − Q_1"],
             },
           ]}
           limits={[
             "Content units **without recorded views** are left out of every rate: no recorded views is not a 0% rate.",
             "Interactions and views are **counted to date**, so a content unit published early in the window has had more time to collect them.",
-            "Views and interactions are re-read from Threads every 4 hours, only while the collecting laptop is awake, so numbers are usually less than a day old; the time at the top of the page says when they were last read.",
+            "Views and interactions are re-read every 4 hours while the collecting laptop is awake, so they are usually less than a day old; \"data as of\" at the top gives the last read.",
             "Content units published after the last day on the chart are in no window yet.",
-            `A content unit published **between midnight and 9 am Paris time** (8 am for a few weeks a year) is counted on its Paris date, but the account's views from those first hours land on the chart day before. This only matters at the edges of a window.${
+            `A content unit published **between midnight and 9 am Paris time** (8 am for a few weeks a year) counts on its Paris date; the account's views from those first hours land on the chart day before. This matters only at a window's edges.${
               dayMismatch && dayMismatch.total > 0
-                ? ` So far, it applies to ${count(dayMismatch.count)} of the ${count(dayMismatch.total)} content units collected, with or without recorded views.`
+                ? ` So far it applies to ${count(dayMismatch.count)} of the ${count(dayMismatch.total)} content units collected, with or without recorded views.`
                 : ""
             }`,
-            "A window of a few days holds few content units: read n before reading a median.",
           ]}
         />
       </Section>
@@ -211,19 +206,23 @@ function windowAnswer(data: WindowAnalytics | null, channel: DistributionStats |
     : `${inWindow}.`;
 }
 
-// Mốc toàn kênh kèm IQR + n và nghĩa của "not tested" (ux-reviewer lượt 4 N4/B3: số mốc không được trần)
+// Mốc toàn kênh kèm IQR + n và nghĩa của "not tested" (ux-reviewer lượt 4 N4/B3: số mốc không được trần).
+// Gạch số bài đăng chỉ hiện khi có bài bị loại (2026-12-15): không bài nào bị loại thì số này = "Content units" + "n"
+// của dải hero; có bài bị loại thì gạch mang mẫu số "k of M" (UI-0011-excluded) mà dải hero không có
 function windowPoints(data: WindowAnalytics | null, channel: DistributionStats | null): ReactNode[] {
   if (!data) return [];
   return [
-    `**${count(data.content_unit_count)} content units** were published in these ${daysBetweenInclusive(data.start, data.end)} days${
-      data.excluded_no_views > 0 ? `; ${data.excluded_no_views} of ${count(data.content_unit_count)} excluded: no views recorded` : ""
-    }.`,
-    ...(channel && hasPosts(channel) && hasPosts(data.engagement) && !data.engagement.insufficient_data
+    ...(data.excluded_no_views > 0
       ? [
-          `**All content units collected so far**: median ${pct(channel.median)}, middle half ${formatIqrRange(channel)} (IQR), n = ${count(channel.n)} content units with recorded views. This window is part of that set, and the gap between the two medians has not been tested, so it does not show a better or worse period.`,
+          `**${count(data.content_unit_count)} content units** were published in these ${daysBetweenInclusive(data.start, data.end)} days; ${data.excluded_no_views} of ${count(data.content_unit_count)} excluded: no views recorded.`,
         ]
       : []),
-    "**Account views** in the band above are the whole account's daily views as Threads reports them, not the sum of the content units' views.",
+    ...(channel && hasPosts(channel) && hasPosts(data.engagement) && !data.engagement.insufficient_data
+      ? [
+          `**All content units collected so far**: median ${pct(channel.median)}, middle half ${formatIqrRange(channel)} (IQR), n = ${count(channel.n)} content units with recorded views. This window is part of that set; the gap between the two medians is untested, so it does not mark a better or worse period.`,
+        ]
+      : []),
+    "**Account views** are the whole account's daily views, not the sum of the content units' views.",
     "Each rate shown is the **median across content units**, not a pooled total, so each content unit counts once, whatever its views.",
   ];
 }

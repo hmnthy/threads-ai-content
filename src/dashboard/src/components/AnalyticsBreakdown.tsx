@@ -119,8 +119,8 @@ export function AnalyticsBreakdown({
       id="unit"
       n="02"
       short={shortOf(ANALYTICS_SECTIONS, "unit")}
-      title="Did the content unit you pick do better than the channel's usual content unit?"
-      purpose="Pick a content unit with recorded views. It is ranked on the rate you choose, against the rest of the channel or the rest of its own topic."
+      title="Did your pick do better than the channel's usual content unit?"
+      purpose="Pick a content unit; it is ranked on the rate you choose, against the rest of the channel or of its topic."
     >
       <UnitBlock
         comparison={comparison}
@@ -192,7 +192,7 @@ export function AnalyticsBreakdown({
         n="01"
         short={shortOf(ANALYTICS_SECTIONS, "ranking")}
         title="Which content units rank highest on each rate?"
-        purpose="Every content unit collected so far (no time window) with enough views to compare, sorted by the rate you choose."
+        purpose="All content units collected so far (no time window) with enough views, sorted by the rate you choose."
       >
         <AnswerRow
           answer={
@@ -207,19 +207,16 @@ export function AnalyticsBreakdown({
                       : `the top ${list.length} range from ${pct(low, rate.digits)} to ${pct(high, rate.digits)}`
                 }${
                   hasPosts(channel)
-                    ? `, against a median of ${pct(channel.median, rate.digits)} across all ${count(channel.n)} content units with recorded views`
+                    ? `, against a channel median of ${pct(channel.median, rate.digits)}`
                     : ""
                 }.`
           }
           points={[
             "A **ranking, not a test**: a higher rate here does not show that a content unit differs from the rest of the channel.",
+            // Sàn nói 1 lần, không số (UI-0023-views-floor, Thy 2026-12-15): số R / P / N ở Key numbers ngay cạnh
             floor === null
               ? "Every content unit with recorded views is ranked: there are too few yet to set a minimum number of views."
-              : `**${count(ranked)} of ${count(data.post_count)}** content units with recorded views have at least ${count(floor)} views and are ranked.`,
-            floor === null
-              ? null
-              : `The cut-off is the **25th percentile of views** among content units with recorded views, recomputed as new views come in; the ${count(data.below_views_floor)} below it are left out.`,
-            "Below the cut-off, a few interactions move a rate too much for a fair comparison.",
+              : "Only content units at or above the **25th percentile of views** (recomputed as views come in) are ranked; below it, a few interactions move a rate too much.",
           ]}
           keyNumbers={numbers}
         />
@@ -249,22 +246,21 @@ export function AnalyticsBreakdown({
             },
             {
               title: "Median and middle half",
-              plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from the 25th to the 75th percentile (Q₁ to Q₃); its width, Q₃ − Q₁, is the interquartile range (IQR); this page shows the range itself, Q₁ to Q₃.",
+              plain: "Half the content units have a rate at or below the median, half at or above it. The middle half runs from Q₁ (25th percentile) to Q₃ (75th), the range shown; its width, Q₃ − Q₁, is the interquartile range (IQR). n counts content units with recorded views.",
               formula: ["middle half = [ Q_1 , Q_3 ]", "IQR = Q_3 − Q_1"],
             },
             {
               title: "Views cut-off",
-              plain: "Only content units with at least as many views as the 25th percentile are ranked. The percentile is taken over content units with recorded views and recomputed whenever views are re-read.",
+              plain: "The 25th percentile of views among content units with recorded views.",
               formula: "cut-off = P_25( views )",
             },
             {
               title: "Ranking",
-              plain: "Content units at or above the cut-off, sorted by the chosen rate; the table shows the top of the list. Each bar's length is its rate divided by the largest rate in the list.",
+              plain: "Content units at or above the cut-off, sorted by the chosen rate; the table shows the top of the list.",
               formula: "bar = rate ÷ max(rate in the list)",
             },
           ]}
           limits={[
-            "A ranking describes the content units; it **does not test** whether a rate differs from the rest of the channel.",
             "Views and interactions are counted to date, so older content units have had more time to collect them.",
             "The cut-off moves as new views come in, so a content unit near it can enter or leave the ranking.",
           ]}
@@ -278,7 +274,7 @@ export function AnalyticsBreakdown({
         n="03"
         short={shortOf(ANALYTICS_SECTIONS, "posting-time")}
         title="How does engagement rate vary with posting hour and weekday?"
-        purpose="All content units with recorded views, placed on a Paris or a Vietnam clock; every cell shows a median and how many content units it rests on."
+        purpose="All content units with recorded views, on a Paris or a Vietnam clock."
       >
         <PostingTimeHeatmap
           timezones={data.timezones}

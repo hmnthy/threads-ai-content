@@ -922,12 +922,10 @@ def test_pipeline_answer_skips_statuses_without_steps(tmp_path: Path) -> None:
         ],
     )
     assert got == [
-        "Of the 9 steps, 4 can be changed on this page, 3 run with a fixed choice and are shown or "
-        "explained and 2 are left out on purpose: this demo ranks source passages and writes no "
-        "answer.",
-        "Of the 4 steps, 1 can be changed on this page, 1 runs with a fixed choice and is shown or "
-        "explained, 1 is planned for a later version and 1 is left out on purpose: this demo "
-        "ranks source passages and writes no answer.",
+        "Of the 9 steps, 4 can be changed here, 3 are fixed and 2 are left out: the demo ranks "
+        "passages and writes no answer.",
+        "Of the 4 steps, 1 can be changed here, 1 is fixed, 1 is planned for a later version and 1 "
+        "is left out: the demo ranks passages and writes no answer.",
     ]
 
 
@@ -1170,10 +1168,7 @@ def test_metadata_options_sort_and_count_content_units(tmp_path: Path) -> None:
         {"key": "2026-10", "label": "Oct 2026 (3)"},
         {"key": "2026-11", "label": "Nov 2026 (1)"},
     ]
-    assert got[2] == (
-        "The 5 content units were posted in only three months: "
-        "Sep 2026 (1), Oct 2026 (3), and Nov 2026 (1)."
-    )
+    assert got[2] == "The 5 content units were posted in only three months."
     assert got[3:] == ["unclustered", None, "t_a"]
 
 
@@ -1683,10 +1678,7 @@ def test_step_marks_follow_each_reordering_step(tmp_path: Path) -> None:
 
 
 def test_filter_notes_count_and_tell_the_truth(tmp_path: Path) -> None:
-    base = (
-        "Threshold 0.95 by default (a design choice: “almost a copy”, not calibrated). "
-        "Cosine is measured on the passages’ original text."
-    )
+    base = "Threshold 0.95 by default (a design choice: “almost a copy”, not calibrated)."
     got = call(
         tmp_path,
         [
@@ -1739,10 +1731,7 @@ def test_filter_notes_count_and_tell_the_truth(tmp_path: Path) -> None:
         "3 by the near-duplicate filter.",
         "1,203 by the Haiku relevance filter, 0 by the near-duplicate filter.",
     ]
-    lead = (
-        "Uses the same precomputed Claude Haiku scores as Haiku reranking, for the original "
-        "question, with or without reranking. Claude Haiku scored "
-    )
+    lead = "Claude Haiku scored "
     assert got[12] == (
         lead + "4,050 of the 4,280 question–passage pairs in this demo below 2, so the filter "
         "usually drops most passages."
@@ -1911,8 +1900,12 @@ def test_pipeline_map_no_longer_promises_later_filters(tmp_path: Path) -> None:
     step9 = next(step for step in steps if step["number"] == 9)
     assert "later version" not in step9["what"]
     assert "MMR" in step9["what"]
-    # review vòng 1 commit 3: lọc bỏ cả điểm 1 ("same topic but no help") → không gọi là off-topic
-    assert "scored below 2 (not even a partial answer)" in step9["what"]
+    # review vòng 1 commit 3: lọc bỏ cả điểm 1 ("same topic but no help") → không gọi là off-topic.
+    # Lượt 2 (S05, 2026-12-15): bỏ ngoặc "(not even a partial answer)" — nghĩa điểm ở Terms
+    # "Claude Haiku score"
+    # Lượt 2 review vòng 1 (Thy 2026-12-15): "below 2" chưa có thang ở khối 01 → "rated unhelpful"
+    # (điểm 0 hoặc 1)
+    assert "rated unhelpful" in step9["what"]
     assert "off-topic" not in step9["what"]
 
 
@@ -1953,17 +1946,21 @@ def test_not_reranked_rule_says_filters_count_the_rank_again(tmp_path: Path) -> 
     ]
 
 
-def test_pipeline_map_step_9_is_two_sentences(tmp_path: Path) -> None:
-    # Thy chọn 2026-12-10 (commit 4): câu ~60 từ tách 2 câu; "nearly copy" → "nearly duplicate"
+def test_pipeline_map_step_9_is_one_short_sentence(tmp_path: Path) -> None:
+    # Thy chọn 2026-12-10 (commit 4): câu ~60 từ tách 2 câu; "nearly copy" → "nearly duplicate".
+    # Lượt 2 (S05, 2026-12-15): bản đồ = một dòng mỗi bước (ADR-0043 W2) → một câu ~27 từ; điều kiện
+    # "so với đoạn ĐÃ GIỮ" (copy-reviewer vòng 1 commit 4) nay ở Terms "Near-duplicate filter"
+    # + Method 08
     [steps] = call(tmp_path, [{"const": "PIPELINE_STEPS"}])
     what = next(step for step in steps if step["number"] == 9)["what"]
-    assert what.count(". ") == 1
+    assert what.count(". ") == 0
     assert what.endswith(".")
-    assert "nearly duplicate" in what
+    assert "near-duplicates" in what
     assert "nearly copy" not in what
-    # copy-reviewer vòng 1 commit 4 (chặn): engine so với đoạn ĐÃ GIỮ (`nearDuplicateFilter`),
-    # không phải mọi đoạn xếp trên — A ~ B, B ~ C, A ≁ C: B bị bỏ, C được giữ
-    assert "nearly duplicate a passage kept above them" in what
+    # thứ tự bước đúng `pipeline.ts`: rerank → lọc Haiku → lọc gần trùng → MMR → cắt top-K
+    # (cắt luôn chạy)
+    order = ["rerank", "rated unhelpful", "near-duplicates", "MMR", "cut to the top K"]
+    assert [what.index(part) for part in order] == sorted(what.index(part) for part in order)
     assert "ranked above" not in what
 
 
@@ -1995,3 +1992,41 @@ def test_post_steps_follow_the_pipeline_order(tmp_path: Path) -> None:
     assert all("(" not in step["title"] or step["key"] == "mmr" for step in steps)
     assert all(step["what"].endswith(".") for step in steps)
     assert "below 2" in steps[1]["what"]
+
+
+def test_passage_preview_cuts_long_translations_at_a_word_boundary(tmp_path: Path) -> None:
+    # Bản dịch rút gọn (Lượt 2 commit 3): ≤ N + dư từ → nguyên văn, không nút;
+    # dài hơn → N từ đầu + "…".
+    # Giá trị mong đợi viết tay; N / dư truyền nhỏ để chuỗi thử ngắn
+    ten = "one two three four five six seven eight nine ten"
+    viet = "Chủ nhà không chịu bật sưởi, thì phải làm sao? Tôi đã hỏi rồi mà vẫn chưa được trả lời"
+    got = call(
+        tmp_path,
+        [
+            {"fn": "passagePreview", "args": [ten, 10, 0]},  # đúng N từ → giữ nguyên
+            {"fn": "passagePreview", "args": [ten, 8, 2]},  # N + dư → giữ nguyên
+            {"fn": "passagePreview", "args": [ten, 7, 2]},  # quá N + dư → cắt
+            {"fn": "passagePreview", "args": [viet, 6, 0]},  # dấu phẩy cuối phần cắt bị bỏ
+            {"fn": "passagePreview", "args": [viet, 10, 0]},  # dấu "?" cuối phần cắt bị bỏ
+            {
+                "fn": "passagePreview",
+                "args": ["Học   tiếng\nPháp ở Paris", 2, 0],
+            },  # khoảng trắng lạ
+            # không cắt giữa nhãn "[French flag]" của showEmoji
+            {
+                "fn": "passagePreview",
+                "args": ["Years in France [French flag] and more words", 4, 0],
+            },
+            {"fn": "passagePreview", "args": ["", 3, 0]},
+            {"fn": "PASSAGE_PREVIEW_WORDS", "const": "PASSAGE_PREVIEW_WORDS"},
+        ],
+    )
+    assert got[0] == {"text": ten, "cut": False}
+    assert got[1] == {"text": ten, "cut": False}
+    assert got[2] == {"text": "one two three four five six seven…", "cut": True}
+    assert got[3] == {"text": "Chủ nhà không chịu bật sưởi…", "cut": True}
+    assert got[4] == {"text": "Chủ nhà không chịu bật sưởi, thì phải làm sao…", "cut": True}
+    assert got[5] == {"text": "Học   tiếng…", "cut": True}
+    assert got[6] == {"text": "Years in France [French flag]…", "cut": True}
+    assert got[7] == {"text": "", "cut": False}
+    assert got[8] == 25

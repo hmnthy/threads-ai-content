@@ -32,7 +32,7 @@
 1. `/analytics` thêm **khối 02 "One content unit"** (giờ đăng thành 03): người đọc chọn một content unit có views (ô
    tìm kiếm combobox, hoặc nút "Compare ↓" trên mỗi dòng bảng top — mang theo tỉ lệ của tab đang xem) và một trong **3
    tỉ lệ**, so với cả kênh hoặc với topic của nó. Phần thân là **một component dùng chung với panel hero của landing**
-   (`src/dashboard/src/components/UnitVsChannel.tsx:50#UnitVsChannel`): cùng phép xếp hạng, câu trả lời, Method. Hộp
+   (`src/dashboard/src/components/UnitVsChannel.tsx:49#UnitVsChannel`): cùng phép xếp hạng, câu trả lời, Method. Hộp
    Key numbers + "What to know" chỉ ở `/analytics`; landing giữ panel hero như ADR-0032 và thêm link tới `/analytics#unit`.
    Cột chấm trùng giá trị cao hơn khung được vẽ gọn kèm nhãn đếm đúng số bài (chiều cao biểu đồ giữ nguyên giữa 3 tỉ lệ).
 2. API: `/topics` trả thêm `share_rate` + `conversation` theo topic, cùng tập bài đo được và cùng công thức với

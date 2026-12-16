@@ -1788,6 +1788,27 @@ LEARNED_RULES = [
         "// So A/B trên cùng một câu hỏi theo 5 điều của ADR-0041, xét theo thứ tự.",
         "// So A/B trên cùng một câu hỏi theo 6 điều của ADR-0041 + ADR-0042, xét theo thứ tự.",
     ),
+    # ADR-0043: bỏ câu ghi chú chung của hộp Method; ca miss là tiêu đề con đúng cùng từ khoá
+    (
+        "ADR0043-method-meta-note",
+        "src/dashboard/src/components/AppBlock.tsx",
+        'note="How the numbers in this block are computed, and what they cannot tell."',
+        "How it is computed",
+    ),
+    # ADR-0043: Method của /rag-pipeline thu gọn sẵn; ca miss là câu đúng cùng từ khoá
+    (
+        "ADR0043-rag-method-open",
+        "src/dashboard/src/components/RagPipelineView.tsx",
+        "// numbers → bằng chứng → Method and limits mở sẵn), chỉ component có sẵn của AppBlock.",
+        "// bằng chứng → Method and limits; trang này thu gọn sẵn — ADR-0043).",
+    ),
+    # ADR-0043: seed cố định chỉ bảo đảm cùng dữ liệu ra cùng số; ca miss là câu đúng cùng từ khoá
+    (
+        "ADR0043-seed-always-same",
+        "src/dashboard/src/components/TopicComparisonTable.tsx",
+        '"p-values: the seed is fixed so the page always shows the same numbers.",',
+        '"p-values: the seed is fixed, so the same data always give the same p-values.",',
+    ),
 ]
 
 

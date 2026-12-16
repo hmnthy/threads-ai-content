@@ -33,9 +33,8 @@ export function LandingProof({ data, units }: { data: LandingData | null; units:
       data-screen-label="04 Product proof"
       className={`${SECTION} flex flex-col gap-8 border-t border-rule py-[104px]`}
     >
-      <SectionHead eyebrow="03 · Proof" title="What the data already answers, and what it doesn't yet.">
-        Each panel asks one question, answers it in a line, shows the evidence, and keeps the method one click away.
-      </SectionHead>
+      {/* Không câu dẫn meta (ADR-0043 W3) */}
+      <SectionHead eyebrow="03 · Proof" title="What the data already answers, and what it doesn't yet." />
       {data && data.topics.length > 0 ? (
         <SectionIndex sections={INDEX} label="Panels in Proof" />
       ) : null}

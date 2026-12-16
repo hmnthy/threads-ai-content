@@ -15,12 +15,12 @@ interface IndexCard {
 // conversation_rate + 2 chưa làm), tách riêng, không blend thành 1 điểm số. Tên hiển thị cùng chữ với tab và Key
 // numbers các trang (copy-reviewer 2026-10-31). Nội dung tĩnh, không phụ thuộc cửa sổ thời gian đang chọn.
 const INDICES: IndexCard[] = [
-  { name: "Views", formula: "views", status: "live", note: "How many times the opening post was seen. Every rate below divides by it." },
+  { name: "Views", formula: "views", status: "live", note: "How many times the opening post was seen." },
   {
     name: "Engagement rate",
     formula: "(likes + replies + reposts + quotes) ÷ views × 100",
     status: "live",
-    note: "Interactions per 100 views of the opening post. One viewer can interact more than once, so it is not the share of viewers who interacted. The denominator is views, not followers.",
+    note: "Interactions per 100 views of the opening post. One viewer can interact more than once, so it is not the share of viewers who interacted.",
   },
   {
     name: "Share rate",
@@ -38,13 +38,13 @@ const INDICES: IndexCard[] = [
     name: "View velocity",
     formula: "Δviews ÷ Δt  (Δt in hours between two reads)",
     status: "deferred",
-    note: "Views are re-read every 4 hours since Aug 31, 2026, but only while the collecting laptop is awake, so the series has long overnight gaps. Not built yet.",
+    note: "Views are re-read every 4 hours since Aug 31, 2026, but only while the collecting laptop is awake, so the series has long overnight gaps.",
   },
   {
     name: "Longevity",
     formula: "(interactions at 72 h − interactions at 24 h) ÷ interactions at 72 h",
     status: "deferred",
-    note: "Formula specified, not built yet. It needs interactions read 24 h and 72 h after posting."
+    note: "It needs interactions read near 24 h and 72 h after posting; how near is undecided."
   },
 ];
 
@@ -103,18 +103,16 @@ export function MetricArchitectureGrid() {
         steps={[
           {
             title: "One denominator",
-            plain: "Every rate divides by the views of the content unit's opening post, the number the Threads API reports for that post, not by followers.",
+            plain: "Every rate divides by the opening post's views, not by followers: one scale for all content units, though noisier on few views.",
             formula: "rate = count ÷ views × 100",
           },
           {
             title: "Kept separate",
-            plain: "Each measure answers its own question (how often the opening post was seen, how often it drew any interaction, a repost or quote, or a reply), so none is weighted into a combined score.",
+            plain: "Each measure answers its own question, so none is weighted into a combined score.",
           },
         ]}
         limits={[
-          "Threads exposes **no separate shares field**, so the share rate counts reposts and quotes only.",
-          "The conversation rate uses the one total reply count Threads reports per post, so it cannot separate followers' replies from the author's.",
-          "Longevity needs readings exactly 24 h and 72 h after posting, and view velocity needs readings close together; overnight gaps allow neither yet.",
+          "The conversation rate cannot separate followers' replies from the author's.",
         ]}
       />
     </Section>

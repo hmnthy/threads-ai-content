@@ -24,7 +24,7 @@ export function formatIqrRange(stats: DistributionStats, digits = 2): string {
 export function rateNote(stats: DistributionStats, digits: number, empty: string): string {
   if (!hasPosts(stats)) return empty;
   const flag = stats.insufficient_data ? ` · ${TOO_FEW_POSTS}` : "";
-  return `Middle half ${formatIqrRange(stats, digits)} (IQR) · n = ${stats.n.toLocaleString("en-US")} content units with recorded views${flag}.`;
+  return `Middle half ${formatIqrRange(stats, digits)} (IQR) · n = ${stats.n.toLocaleString("en-US")}${flag}.`;
 }
 
 // Bản chuỗi thuần — cho `aria-live`, mô tả ô heatmap (không chứa được <abbr>)

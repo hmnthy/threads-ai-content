@@ -27,7 +27,8 @@ export function LandingHero({ data }: { data: LandingData | null }) {
           The algorithm, read back to you.
         </h1>
         {/* Pitch 3 đoạn (2 đoạn đầu Thy 2026-11-19; đoạn 3 = đích đến, Thy 2026-12-11: knowledge base → chatbot cho
-            follower, thì tương lai vì cả hai còn `next` — UI-0001-kb-next): đoạn 1 = ý tưởng sản phẩm — kênh nào, của ai, so với gì (tên kênh là link tới
+            follower, thì tương lai vì cả hai còn `next` — UI-0001-kb-next; rút gọn ADR-0043 2026-12-15, About không nhắc lại,
+            "on Thy's own website" ở thẻ "Chatbot for followers"): đoạn 1 = ý tưởng sản phẩm — kênh nào, của ai, so với gì (tên kênh là link tới
             Threads thật); đoạn 2 = công nghệ. Cô đọng, rộng 880px (Thy: dùng bớt khoảng trắng 2 bên — nới X8 ~720px).
             Các đoạn CÙNG trải hết bề rộng khung (L5; `pretty`, không `balance` — balance co từng đoạn một kiểu, 2 lề lệch
             nhau, Thy bắt 2026-11-19). */}
@@ -41,9 +42,8 @@ export function LandingHero({ data }: { data: LandingData | null }) {
             passages each search setup ranks first for a fixed question.
           </p>
           <p className="m-0 text-[18px] leading-[1.6] text-text-secondary [text-wrap:pretty]">
-            Unthreaded is heading toward a knowledge base: one searchable collection of the channel&apos;s content units
-            and Thy&apos;s answers to followers. Once its search passes a quality test, a chatbot on Thy&apos;s own website
-            will use it to answer followers.
+            Next: a knowledge base of the channel&apos;s content units and Thy&apos;s answers to followers, then a chatbot
+            that will answer followers from it once its search passes a quality test.
           </p>
         </div>
         {/* Định nghĩa ngay sau lần đầu dùng từ (Thy 2026-11-01: người lạ không gặp từ trước khi biết nghĩa) */}
@@ -135,7 +135,7 @@ const EMPTY_REASON = {
 } as const;
 
 const HERO_PURPOSE =
-  "Ranks this content unit against the channel's other content units by engagement rate: likes, replies, reposts and quotes per 100 views of its opening post.";
+  "Ranks it against the channel by engagement rate: likes, replies, reposts and quotes per 100 views of the opening post.";
 
 function HeroEmpty({ reason }: { reason: keyof typeof EMPTY_REASON }) {
   return (

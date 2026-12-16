@@ -28,13 +28,13 @@ export function TopContentList({
       n="02"
       short={shortOf(OVERVIEW_SECTIONS, "top")}
       title="Which content units published in this window drew the most views?"
-      purpose="Ranked by views of the opening post to date, not by the account's daily views in block 01."
+      purpose="Ranked by each opening post's views to date, not the account's daily views in block 01."
     >
       <Answer>
         {!data
           ? "Loading the selected window…"
           : top
-            ? `The most viewed content unit published in this window has ${count(top.metrics.popularity_index)} views on its opening post; the list shows the top ${entries.length} of ${count(data.content_unit_count)}.`
+            ? `The most viewed content unit has ${count(top.metrics.popularity_index)} views on its opening post; the list shows the top ${entries.length} of ${count(data.content_unit_count)}.`
             : "No content unit was published in this window."}
       </Answer>
       {entries.length > 0 ? (
@@ -70,12 +70,11 @@ export function TopContentList({
         steps={[
           {
             title: "Ranking",
-            plain: "Content units published in the window, sorted by their opening post's views as last read from Threads. Views of follow-up parts are not added. Each bar's length is its views divided by the largest in the list.",
+            plain: "Sorted by the opening post's views as last read from Threads; views of follow-up parts are not added. Each bar's length is its views divided by the largest in the list.",
             formula: "bar = views ÷ max(views in the list)",
           },
         ]}
         limits={[
-          "Views are **counted to date**: a content unit published early in the window has had more time to collect them.",
           "A ranking describes the window; it does not say why a content unit drew more views.",
         ]}
       />

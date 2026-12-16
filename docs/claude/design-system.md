@@ -293,6 +293,23 @@ cạnh rồi rải khoảng thừa giữa các dòng, cùng một vai có 2 ki�
 - **A2 [mắt]** Focus ring 2px `--amber-600` thấy được. Màu không bao giờ là tín hiệu duy nhất.
   Tôn trọng `prefers-reduced-motion` (§8).
 
+### W — Lượng chữ (ADR-0043)
+
+Mọi luật khác của sổ này chỉ **thêm** chữ (giải thích mọi số, Method mở sẵn); nhóm W là phía **bớt** (Thy 2026-12-15,
+sau audit biên tập 2026-12-14: một ý lặp 3–7 chỗ trên trang, câu meta lặp 24 lần).
+
+- **W1 [máy]** Lớp mặc định của mỗi trang (như lúc mở, khổ 1440, chưa bấm mở gì) không vượt ngân sách chữ
+  `src/dashboard/scripts/copy-budget.json` (+ dung sai trong file). Đếm `copyWords` trong `ux-shots.mjs`: cả trang trừ
+  Nav / footer, bỏ bảng + svg và dòng chữ gốc tiếng Việt. Mốc = số đo của lần cắt gần nhất, chỉ hạ (script gợi ý hạ
+  khi trang ngắn đi); nâng mốc cần Thy duyệt, ghi lý do trong commit.
+- **W2 [mắt]** Mỗi giải thích có **một chỗ chính**; chỗ khác chỉ một vế ngắn hoặc link tới đó. Chỗ chính: định nghĩa
+  → bảng thuật ngữ của trang (hoặc ngay dưới câu hỏi đầu trang nếu cả trang dùng); công thức → Method của khối tính
+  nó (ngoại lệ: công thức 3 rate có chỗ chính ở thẻ khối 03 `id="measures"` của `/overview`; khối khác cùng trang
+  trỏ về đó — Thy chọn 2026-12-15); giới hạn làm đổi nghĩa câu trả lời → "What to know" của khối đó.
+- **W3 [mắt]** Không câu meta: câu kể khối / hộp sẽ làm gì khi tiêu đề hay nút đã nói.
+- **W4 [mắt]** Câu viết lại không dài hơn câu cũ, trừ khi câu cũ sai; cắt không làm rơi điều kiện (đổi chữ →
+  `@agent-content-editor` rồi `ml-review` sau khi cắt, rồi `@agent-copy-reviewer`).
+
 ### X — Khác biệt được phép của landing (danh sách trắng)
 
 Landing chỉ được khác trang app ở các điểm dưới đây. Điểm nào không có trong danh sách thì dùng luật chung.
@@ -312,6 +329,10 @@ Landing chỉ được khác trang app ở các điểm dưới đây. Điểm n
   tự ở 18px), câu dẫn của khối CTA cuối ~640px (Thy 2026-11-01, ADR-0032). Các đoạn căn giữa đứng cạnh nhau dùng chung
   một khung + `[text-wrap:pretty]`, không `balance` (balance co từng đoạn một kiểu, hai lề lệch nhau). Chữ căn trái
   của mọi section vẫn trải hết bề rộng khung.
+- **X9** Bản gọn của khối dùng chung (ADR-0043): trong `LandingBlocks` không hộp Key numbers cạnh câu trả lời của
+  `AnswerRow` (số chính đã ở câu trả lời; hộp của topic đang chọn vẫn hiện; khối đặt `landingNumbers` giữ hộp khi ghi
+  chú của nó mang câu bắt buộc), "What to know" chỉ giữ các gạch khối chọn
+  qua `landingKeep` của `AnswerRow` — mọi câu hợp đồng UI bắt buộc ở lớp chính (cột Trang có landing) phải nằm trong đó; đủ bộ ở trang app.
 
 Landing không viết lại khối của trang app: bọc khối trong `LandingBlocks` (`AppBlock.tsx`) — tiêu đề tự lùi 1 cấp qua
 component `H` (X1), card bo 20px + đệm dọc 36px + `scroll-mt` 88px dưới `LandingNav` dính (X3), Method thu gọn sẵn
@@ -436,7 +457,7 @@ it works** (sơ đồ 960px trên dải tối §2.6, bấm node xem stack; dư�
 channel** → **CTA** (dải tối) → footer có câu miễn trừ Meta. Một tên "content units" trên cả landing.
 
 Mỗi panel bằng chứng là `Section` của `AppBlock.tsx` trong `LandingBlocks`, theo thứ tự đọc chung C1 (§3b): eyebrow →
-tiêu đề panel (`h3`, vai h2 block title 26px) → câu mục đích 15px → khung ANSWER (+ Key numbers) → bằng chứng →
+tiêu đề panel (`h3`, vai h2 block title 26px) → câu mục đích 15px → khung ANSWER (không hộp Key numbers — X9) → bằng chứng →
 "Method and limits" thu gọn sẵn (X5). Tiêu
 đề section landing: display-2 `h2`; eyebrow mono 12.5px amber dạng `01 · Problem`. Cỡ chữ theo thang chung §3 —
 landing không có thang riêng (Thy 2026-10-30).
@@ -585,7 +606,7 @@ Kết quả trả về là **khuyến nghị**, không phải lệnh. Nếu mâu
 
 ## 12. Checklist trước khi merge UI
 
-Checklist này là bản rút gọn; nguồn chấm là sổ luật §3b (mã luật T/L/C/N/K/B/A/X) và `@agent-ux-reviewer`.
+Checklist này là bản rút gọn; nguồn chấm là sổ luật §3b (mã luật T/L/C/N/K/B/A/W/X) và `@agent-ux-reviewer`.
 
 **Sổ luật §3b**
 - [ ] `node scripts/ux-shots.mjs` (mọi route): `violations` + `crossRoute` = 0 (dòng cuối in `UX gate (máy): PASS`); mỗi `warnings` đã được reviewer xác nhận hoặc bác.
