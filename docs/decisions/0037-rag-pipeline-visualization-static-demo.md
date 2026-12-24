@@ -121,7 +121,7 @@
   `scripts/rag_demo_build.py` (bước mạng: OpenAI + Claude; bước WSL2: cross-encoder + tách từ), engine truy xuất
   TypeScript `src/dashboard/src/lib/ragDemo/`, trang `src/dashboard/src/app/rag-pipeline/`, test `tests/rag_demo/`.
   File dựng xong nằm ở `data/` (gitignored), publish lên Blob riêng tư bằng hàm tải lên dùng chung
-  (`src/pipeline/publish.py:141#vercel_upload`) với pathname riêng — **không** gọi `publish()` (hàm đó sao SQLite và ghi
+  (`src/pipeline/publish.py:169#vercel_upload`) với pathname riêng — **không** gọi `publish()` (hàm đó sao SQLite và ghi
   trạng thái mà `job_health` đọc); `src/main.py` thêm một endpoint GET trả nguyên file, có header cache (file chỉ đổi
   khi dựng lại), không import `src/rag_demo/`. Publish chạy tay sau mỗi lần dựng, không gắn vào cron. SDK `openai` chỉ
   vào nhóm thư viện `pipeline` của `pyproject.toml` (gói API trên Vercel không kéo theo, giới hạn 500 MB — ADR-0025).

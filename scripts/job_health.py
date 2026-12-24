@@ -71,6 +71,8 @@ JOBS = (
 # File trạng thái của bước publish (`src/pipeline/publish.py`, ADR-0025) — chỉ ghi khi tải lên Blob
 # thành công, nên mốc trong file cũ đi khi publish lỗi hoặc job bị giết
 PUBLISH_STATE = "data/logs/publish_state.json"
+# Lần publish lỗi gần nhất (ghi ở mọi lần lỗi, không xoá khi thành công — so mốc với PUBLISH_STATE)
+PUBLISH_ERROR = "data/logs/publish_error.json"
 
 # Mốc đổi token Threads (ghi bởi `src/api/auth.record_token_refreshed`, không chứa token). Cảnh
 # báo khi còn ≤ 7 ngày (cùng ngưỡng `EXPIRY_WARNING_THRESHOLD` của auth.py) hoặc khi job snapshot
@@ -413,12 +415,53 @@ def publish_configured(env_file: Path) -> bool:
         return False
 
 
-def publish_status(state_path: Path, now: datetime, max_age: timedelta, configured: bool) -> str:
+def _latest_publish_error(error_path: Path | None) -> tuple[datetime, bool, str] | None:
+    """(lúc lỗi, kho bị khoá?, loại lỗi) của lần publish lỗi gần nhất; không có / không đọc được
+    → None (file này chỉ làm rõ cảnh báo, không bao giờ tự tạo WARN khi hỏng)."""
+    if error_path is None or not error_path.exists():
+        return None
+    try:
+        data: Any = json.loads(error_path.read_text(encoding="utf-8"))
+        failed = parse_timestamp(data.get("failed_at"))
+        suspended = data.get("store_suspended") is True
+        error_type = str(data.get("error_type") or "unknown error")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if failed is None:
+        return None
+    return failed, suspended, error_type
+
+
+def _suspended_warning(failed: datetime, now: datetime) -> str:
+    age = max(now - failed, timedelta(0)).total_seconds() / 3600
+    return (
+        f"WARN published copy: Vercel suspended the Blob store (last publish failed {age:.1f}h "
+        "ago with store_suspended) — the API cannot download the copy, so the public site can "
+        "go blank; check Blob Data Transfer on the Vercel Usage page"
+    )
+
+
+def publish_status(
+    state_path: Path,
+    now: datetime,
+    max_age: timedelta,
+    configured: bool,
+    error_path: Path | None = None,
+) -> str:
     """Bản sao DB mà trang công khai đọc (ADR-0025). Cùng ngưỡng tươi với job snapshot (chu kỳ
     4h + 1h ân hạn, quy tắc vận hành): publish chạy ở cuối mỗi job snapshot. Chưa có file trạng
     thái: chưa cấu hình → trung tính; đã cấu hình mà chưa lần nào thành công (VD quên
-    `uv sync --frozen`, token sai) → WARN."""
+    `uv sync --frozen`, token sai) → WARN.
+
+    Kho bị Vercel khoá (`store_suspended`, VD vượt trần Blob Data Transfer — sự cố 2026-11-20 →
+    25) → WARN ngay, không chờ ngưỡng tươi: kho khoá thì API cũng không tải được bản sao, instance
+    khởi động nguội trả 503. Chỉ tính lỗi xảy ra SAU lần thành công gần nhất. Lỗi khác (VD mạng
+    thoáng qua) chỉ được nêu tên trong cảnh báo "stale" — 1 lần lỗi rồi lần sau OK không phải
+    sự cố."""
+    error = _latest_publish_error(error_path)
     if not state_path.exists():
+        if error is not None and error[1]:
+            return _suspended_warning(error[0], now)
         if configured:
             return (
                 "WARN published copy: configured but never published successfully — see the "
@@ -436,13 +479,18 @@ def publish_status(state_path: Path, now: datetime, max_age: timedelta, configur
         return f"WARN published copy: could not read {PUBLISH_STATE} ({exc})"
     if published is None:
         return f"WARN published copy: no valid published_at in {PUBLISH_STATE}"
+    error = error if error is not None and error[0] > published else None
+    if error is not None and error[1]:
+        return _suspended_warning(error[0], now)
     age = max(now - published, timedelta(0))  # đồng hồ lệch → không in "-0.3h ago"
     text = f"published {age.total_seconds() / 3600:.1f}h ago, data to {data_to or 'no snapshots'}"
     if age > max_age:
         hours = max_age.total_seconds() / 3600
         return (
-            f"WARN published copy: stale ({text}; > {hours:.0f}h) — the public site shows old "
-            f"numbers; see the 'publish:' lines in data/logs/scheduled_job.log"
+            f"WARN published copy: stale ({text}; > {hours:.0f}h"
+            + (f"; last error: {error[2]}" if error is not None else "")
+            + ") — the public site shows old numbers; see the 'publish:' lines in "
+            "data/logs/scheduled_job.log"
         )
     return f"published copy OK ({text})"
 
@@ -491,7 +539,11 @@ def report(
             lines.append(warning)
     lines.append(
         publish_status(
-            repo / PUBLISH_STATE, now, snapshot.max_age, publish_configured(repo / ".env")
+            repo / PUBLISH_STATE,
+            now,
+            snapshot.max_age,
+            publish_configured(repo / ".env"),
+            repo / PUBLISH_ERROR,
         )
     )
     lines.append(token_status(repo / TOKEN_META, now))
