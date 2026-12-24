@@ -6,12 +6,18 @@ publish lỗi không được làm hỏng job chính; lần chạy sau thử l�
 
 1. Bản sao nhất quán bằng backup API của SQLite (không copy file đang có thể bị ghi), đặt
    `journal_mode = DELETE` — API từ chối bản sao mang cờ WAL (`ROLLBACK_JOURNAL_FLAGS`).
-2. Tải lên Blob riêng tư, ghi đè cùng pathname (`DB_BLOB_PATH`), bằng `BLOB_READ_WRITE_TOKEN`
-   (SDK `vercel-blob`, store id tách từ chính token). Chỉ đọc DB nguồn, không ghi gì vào DB →
-   không tranh khoá ghi với job.
+2. Nén gzip (`GZIP_LEVEL`) rồi tải lên Blob riêng tư, ghi đè cùng pathname (`DB_BLOB_PATH` —
+   giữ tên `threads.db`, không đổi biến môi trường của API), bằng `BLOB_READ_WRITE_TOKEN` (SDK
+   `vercel-blob`, store id tách từ chính token). Chỉ đọc DB nguồn, không ghi gì vào DB → không
+   tranh khoá ghi với job. Vì sao nén: mỗi lần API khởi động nguội tải trọn bản sao, và Blob Data
+   Transfer của gói Hobby trần 10 GB / 30 ngày — vượt trần thì Vercel khoá kho, trang công khai
+   trống (sự cố 2026-11-20 → 25). Đo 2026-12-24: 15,44 MB → 4,54 MB. API mới đọc cả 2 định dạng
+   (`src/db/published.py`) → deploy API TRƯỚC; ngược lại / rollback API → instance nguội trả 503.
 3. Thành công → ghi `data/logs/publish_state.json` (file trạng thái: lần publish thành công gần
    nhất + mốc snapshot trong bản sao) — `scripts/job_health.py` cảnh báo khi file này cũ. Chỉ ghi
-   khi thành công: job bị giết giữa chừng thì mốc cũ đi, không có dòng "OK" giả.
+   khi thành công: job bị giết giữa chừng thì mốc cũ đi, không có dòng "OK" giả. Lỗi →
+   `publish_after_job` ghi `data/logs/publish_error.json` (lần lỗi gần nhất + loại lỗi) để
+   `job_health` phân biệt kho bị Vercel khoá với một lần lỗi mạng thoáng qua.
 
 Chỉ thư mục chính publish: cấu hình đọc từ `.env` CỦA CHÍNH checkout (`dotenv_values`), không từ
 `os.environ` — `load_dotenv()` không đường dẫn ở `src/api/auth.py` đi ngược lên thư mục cha nên
@@ -26,6 +32,7 @@ lại.
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import sqlite3
@@ -41,9 +48,18 @@ from src.db.schema import DEFAULT_DB_PATH, connect, connect_readonly, latest_sna
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STATE_PATH = REPO_ROOT / "data" / "logs" / "publish_state.json"
+ERROR_PATH = REPO_ROOT / "data" / "logs" / "publish_error.json"
 ENV_FILE = REPO_ROOT / ".env"
 TOKEN_ENV = "BLOB_READ_WRITE_TOKEN"
-CONTENT_TYPE = "application/vnd.sqlite3"
+# Bản sao tải lên là gzip của file SQLite (không đặt Content-Encoding: API tự giải nén theo byte
+# đầu, không nhờ HTTP client)
+CONTENT_TYPE = "application/gzip"
+# Quy tắc vận hành, không phải tham số thống kê: mức 9 nhỏ nhất (đo 2026-12-24 trên bản sao
+# 15,44 MB: mức 9 → 4,54 MB / 0,84 s nén; mức 6 → 4,61 MB / 0,50 s). Nén chạy 1 lần mỗi publish
+# trên laptop, còn byte tải về bị tính ở MỌI lần API khởi động nguội → chọn mức nhỏ nhất.
+GZIP_LEVEL = 9
+# Mã lỗi của SDK `vercel-blob` (`BlobStoreSuspendedError.code`) khi Vercel khoá kho
+STORE_SUSPENDED_CODE = "store_suspended"
 
 Uploader = Callable[[str, bytes], None]
 
@@ -53,7 +69,16 @@ class PublishState:
     published_at: str  # UTC ISO, lúc tải lên xong
     latest_snapshot_at: str | None  # `fetched_at` mới nhất TRONG bản sao (mốc số liệu công khai)
     blob_path: str
-    size_bytes: int
+    size_bytes: int  # byte đã tải lên (bản nén) — đúng đơn vị Blob tính Data Transfer
+    raw_size_bytes: int  # cỡ file SQLite trước khi nén
+
+
+@dataclass(frozen=True)
+class PublishError:
+    failed_at: str  # UTC ISO
+    error_type: str  # tên lớp exception, VD `BlobStoreSuspendedError`
+    code: str | None  # mã lỗi của SDK Blob nếu có, VD `store_suspended`
+    store_suspended: bool
 
 
 def make_copy(src: Path, dest: Path) -> None:
@@ -95,7 +120,7 @@ def _snapshot_mark(copy: Path) -> str | None:
         conn.close()
 
 
-def write_state(state: PublishState, path: Path) -> None:
+def write_state(state: PublishState | PublishError, path: Path) -> None:
     """Ghi nguyên tử (file tạm tên riêng + os.replace): `job_health` không bao giờ đọc file ghi
     dở, 2 job kết thúc gần nhau không ghi chồng cùng 1 file tạm."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,13 +151,16 @@ def publish(
         copy = Path(tmp) / "threads.db"
         make_copy(db_path, copy)
         mark = _snapshot_mark(copy)
-        body = copy.read_bytes()
+        raw = copy.read_bytes()
+    # mtime=0: cùng DB → cùng byte nén (đầu gzip không mang giờ nén)
+    body = gzip.compress(raw, compresslevel=GZIP_LEVEL, mtime=0)
     upload(blob_path, body)
     state = PublishState(
         published_at=now().isoformat(timespec="seconds"),
         latest_snapshot_at=mark,
         blob_path=blob_path,
         size_bytes=len(body),
+        raw_size_bytes=len(raw),
     )
     write_state(state, state_path)
     return state
@@ -144,7 +172,7 @@ def vercel_upload(pathname: str, body: bytes, token: str, content_type: str = CO
     môi trường có `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN` (VD sau `vercel env pull`) — token đó hết
     hạn ~12h và có thể trỏ store khác. `store_from_read_write_token` là helper nội bộ của SDK →
     phiên bản ghim `==` trong pyproject + test hợp đồng (tests/pipeline/test_publish.py).
-    `content_type`: mặc định là bản sao SQLite; file demo RAG truyền `application/json`."""
+    `content_type`: mặc định là bản sao SQLite nén gzip; file demo RAG truyền `application/json`."""
     from vercel.api import session
     from vercel.blob._internal.credentials import store_from_read_write_token
     from vercel.blob.sync import (
@@ -169,11 +197,34 @@ def vercel_upload(pathname: str, body: bytes, token: str, content_type: str = CO
         )
 
 
+def describe_error(exc: BaseException, now: datetime) -> PublishError:
+    """Lỗi của 1 lần publish ở dạng `job_health` đọc được. Nhận diện kho bị khoá qua mã lỗi của
+    SDK (`code`) hoặc tên lớp — không import `vercel` ở đây (lỗi có thể xảy ra trước khi SDK được
+    nạp, VD thiếu token)."""
+    code = getattr(exc, "code", None)
+    code = code if isinstance(code, str) else None
+    error_type = type(exc).__name__
+    return PublishError(
+        failed_at=now.isoformat(timespec="seconds"),
+        error_type=error_type,
+        code=code,
+        store_suspended=code == STORE_SUSPENDED_CODE or error_type == "BlobStoreSuspendedError",
+    )
+
+
+def _record_error(exc: BaseException) -> None:
+    """Ghi lần lỗi gần nhất; chính nó lỗi thì chỉ in — publish_after_job không bao giờ raise."""
+    try:
+        write_state(describe_error(exc, datetime.now(UTC)), ERROR_PATH)
+    except Exception as write_exc:
+        print(f"publish: could not record the error ({write_exc!r})", flush=True)
+
+
 def publish_after_job(db_path: Path = DEFAULT_DB_PATH) -> PublishState | None:
     """Bước cuối của mỗi cron job. Không bao giờ raise — in kết quả vào log của job.
-    `REPO_ROOT`, `ENV_FILE`, `vercel_upload`, `STATE_PATH` tra lúc gọi (không bind làm giá trị mặc
-    định) để `tests/conftest.py` chặn được việc tải dữ liệu thật lên Blob ở MỌI test chạm vào
-    job."""
+    `REPO_ROOT`, `ENV_FILE`, `vercel_upload`, `STATE_PATH`, `ERROR_PATH` tra lúc gọi (không bind
+    làm giá trị mặc định) để `tests/conftest.py` chặn được việc tải dữ liệu thật lên Blob và ghi
+    vào `data/logs/` thật ở MỌI test chạm vào job."""
     try:
         if (REPO_ROOT / ".git").is_file():
             print(
@@ -201,9 +252,11 @@ def publish_after_job(db_path: Path = DEFAULT_DB_PATH) -> PublishState | None:
         # chain=False: gọi trong `finally` khi job đã lỗi → không lồng traceback của job
         # (`run_logged` in nó ngay sau, kèm dòng kết thúc) vào khối lỗi publish
         traceback.print_exception(exc, chain=False)
+        _record_error(exc)
         return None
     print(
-        f"publish: OK ({state.size_bytes} bytes, data to {state.latest_snapshot_at})",
+        f"publish: OK ({state.size_bytes} bytes gzip of {state.raw_size_bytes}, "
+        f"data to {state.latest_snapshot_at})",
         flush=True,
     )
     return state

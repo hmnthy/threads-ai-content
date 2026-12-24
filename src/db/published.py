@@ -15,12 +15,21 @@ tài liệu Vercel "Private storage") qua `httpx` có sẵn trong gói API — k
 (`If-None-Match`, 304 = không đổi). Tải lỗi khi đã có bản cũ → giữ bản cũ (trang vẫn chạy, số liệu
 cũ hơn); chưa có bản nào → `PublishedDbUnavailableError` (API trả 503) và chờ `RETRY_WITHOUT_COPY_S`
 mới thử lại.
+
+Định dạng: bước publish tải lên bản gzip của file SQLite (`src/pipeline/publish.py` — giảm Blob
+Data Transfer). Module này nhận cả 2 định dạng, phân biệt bằng 2 byte đầu (`GZIP_MAGIC`), không
+dựa vào header HTTP: bản chưa nén còn trên Blob vẫn đọc được sau khi deploy bản này (deploy API
+TRƯỚC khi laptop publish bản nén là an toàn — chiều ngược lại, hay rollback API về trước bản này
+khi Blob đã giữ bản nén, thì API cũ từ chối và instance khởi động nguội trả 503), và nếu một tầng
+HTTP đã tự giải nén thì byte nhận được là SQLite, vẫn đúng.
 """
 
 from __future__ import annotations
 
+import gzip
 import logging
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -56,10 +65,38 @@ SQLITE_HEADER = b"SQLite format 3\x00"
 # connection mới ghép DB mới với `-shm` cũ. Bước publish phải đặt `journal_mode = DELETE` cho bản
 # sao (`conn.backup()` giữ nguyên cờ WAL của DB nguồn — Phase C chuyển WAL).
 ROLLBACK_JOURNAL_FLAGS = b"\x01\x01"
+# 2 byte đầu của mọi file gzip (RFC 1952 §2.3.1: ID1 = 31, ID2 = 139)
+GZIP_MAGIC = b"\x1f\x8b"
+# Cỡ mỗi lần đọc khi giải nén theo luồng — không giữ cả file trong bộ nhớ của Function
+COPY_CHUNK_BYTES = 1024 * 1024
 
 
 class PublishedDbUnavailableError(RuntimeError):
     """Chưa có bản sao nào dùng được (tải lỗi ở lần đầu, thiếu cấu hình/token)."""
+
+
+def _new_part(directory: Path) -> Path:
+    # tên riêng mỗi lần tải: 2 process cùng thư mục tạm (laptop) không ghi chồng cùng 1 file
+    fd, name = tempfile.mkstemp(dir=directory, suffix=".part")
+    os.close(fd)
+    return Path(name)
+
+
+def _gunzip_if_compressed(download: Path, directory: Path) -> tuple[Path, bool]:
+    """(file SQLite, có phải giải nén không). Bản gzip → giải nén theo luồng ra file tạm mới;
+    bản chưa nén (trước khi publish nén, hoặc tầng HTTP đã giải nén) → trả nguyên file. gzip hỏng
+    / cắt cụt → `OSError` / `EOFError`, `_ensure_locked` giữ bản cũ như mọi lỗi tải khác."""
+    with download.open("rb") as f:
+        if f.read(2) != GZIP_MAGIC:
+            return download, False
+    raw = _new_part(directory)
+    try:
+        with gzip.open(download, "rb") as src, raw.open("wb") as dst:
+            shutil.copyfileobj(src, dst, COPY_CHUNK_BYTES)
+    except BaseException:
+        raw.unlink(missing_ok=True)
+        raise
+    return raw, True
 
 
 def _store_host_id(store_id: str) -> str:
@@ -173,10 +210,9 @@ class PublishedDb:
         if self._etag is not None and self._has_copy():
             headers["If-None-Match"] = self._etag
         self.local_dir.mkdir(parents=True, exist_ok=True)
-        # tên riêng mỗi lần tải: 2 process cùng thư mục tạm (laptop) không ghi chồng cùng 1 file
-        fd, part_name = tempfile.mkstemp(dir=self.local_dir, suffix=".part")
-        os.close(fd)
-        part = Path(part_name)
+        part = _new_part(self.local_dir)
+        sqlite_file = part
+        compressed_bytes, was_gzip = 0, False
         try:
             with (
                 httpx.Client(timeout=DOWNLOAD_TIMEOUT_S, transport=self.transport) as client,
@@ -196,22 +232,26 @@ class PublishedDb:
                     for chunk in resp.iter_bytes():
                         f.write(chunk)
                 etag = resp.headers.get("etag")
-            with part.open("rb") as f:
+            compressed_bytes = part.stat().st_size
+            sqlite_file, was_gzip = _gunzip_if_compressed(part, self.local_dir)
+            with sqlite_file.open("rb") as f:
                 header = f.read(20)
             if header[:16] != SQLITE_HEADER:
                 raise PublishedDbUnavailableError("downloaded blob is not an SQLite database")
             if header[18:20] != ROLLBACK_JOURNAL_FLAGS:
                 raise PublishedDbUnavailableError("published copy is not in rollback-journal mode")
             # thay nguyên tử: connection đang mở giữ inode cũ, connection mới thấy bản mới
-            os.replace(part, self.local_path)
+            os.replace(sqlite_file, self.local_path)
             self._loaded = True
         finally:
             # tải dở / sai định dạng → không để lại file rác (đóng file xong mới xoá: Windows
-            # không xoá được file đang mở)
+            # không xoá được file đang mở); sau os.replace file đã đổi tên → unlink bỏ qua
             part.unlink(missing_ok=True)
+            sqlite_file.unlink(missing_ok=True)
         self._etag = etag
         logger.info(
-            "published DB loaded (%d bytes, credential from %s)",
+            "published DB loaded (%d bytes, %s, credential from %s)",
             self.local_path.stat().st_size,
+            f"gzip {compressed_bytes} bytes" if was_gzip else "uncompressed",
             source,
         )

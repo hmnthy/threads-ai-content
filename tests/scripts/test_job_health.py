@@ -559,3 +559,90 @@ def test_token_failing_on_first_day_is_not_a_warning(tmp_path: Path) -> None:
     # token mới < 24h tuổi: Meta từ chối đổi là bình thường → chưa cảnh báo
     meta = _failing_meta(tmp_path, NOW - timedelta(hours=10))
     assert job_health.token_status(meta, NOW).startswith("Threads token: expiry unknown")
+
+
+# --- kho Blob bị Vercel khoá (sự cố 2026-11-20 → 25) — file lỗi publish gần nhất ---
+
+
+def _error(tmp_path: Path, failed_at: str, *, suspended: bool, error_type: str) -> Path:
+    path = tmp_path / "publish_error.json"
+    path.write_text(
+        json.dumps(
+            {
+                "failed_at": failed_at,
+                "error_type": error_type,
+                "code": "store_suspended" if suspended else None,
+                "store_suspended": suspended,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_publish_suspended_store_warns_before_the_copy_is_stale(tmp_path: Path) -> None:
+    # bản sao mới 2h (chưa quá ngưỡng 5h) nhưng lần publish sau đó gặp kho bị khoá → WARN ngay
+    state = _state(tmp_path, "2026-10-01T10:00:00+00:00")
+    error = _error(
+        tmp_path, "2026-10-01T11:00:00+00:00", suspended=True, error_type="BlobStoreSuspendedError"
+    )
+    line = job_health.publish_status(state, NOW, FIVE_H, True, error)
+    assert line.startswith("WARN published copy: Vercel suspended the Blob store")
+    assert "failed 1.0h ago" in line
+
+
+def test_publish_suspended_store_warns_when_never_published(tmp_path: Path) -> None:
+    error = _error(
+        tmp_path, "2026-10-01T11:00:00+00:00", suspended=True, error_type="BlobStoreSuspendedError"
+    )
+    line = job_health.publish_status(tmp_path / "missing.json", NOW, FIVE_H, True, error)
+    assert line.startswith("WARN published copy: Vercel suspended the Blob store")
+
+
+def test_publish_error_before_the_last_success_is_ignored(tmp_path: Path) -> None:
+    # kho từng bị khoá rồi mở lại (publish sau đó OK) → không còn cảnh báo
+    state = _state(tmp_path, "2026-10-01T10:00:00+00:00")
+    error = _error(
+        tmp_path, "2026-10-01T09:00:00+00:00", suspended=True, error_type="BlobStoreSuspendedError"
+    )
+    line = job_health.publish_status(state, NOW, FIVE_H, True, error)
+    assert line.startswith("published copy OK")
+
+
+def test_publish_other_error_only_names_itself_once_stale(tmp_path: Path) -> None:
+    error = _error(
+        tmp_path, "2026-10-01T11:00:00+00:00", suspended=False, error_type="ConnectError"
+    )
+    fresh = job_health.publish_status(
+        _state(tmp_path, "2026-10-01T10:00:00+00:00"), NOW, FIVE_H, True, error
+    )
+    assert fresh.startswith("published copy OK")  # 1 lần lỗi mạng thoáng qua không phải sự cố
+    stale = job_health.publish_status(
+        _state(tmp_path, "2026-10-01T06:59:00+00:00"), NOW, FIVE_H, True, error
+    )
+    assert stale.startswith("WARN published copy: stale (published 5.0h ago")
+    assert "last error: ConnectError" in stale
+
+
+def test_publish_unreadable_error_file_changes_nothing(tmp_path: Path) -> None:
+    error = tmp_path / "publish_error.json"
+    error.write_text("{not json", encoding="utf-8")
+    line = job_health.publish_status(
+        _state(tmp_path, "2026-10-01T10:00:00+00:00"), NOW, FIVE_H, True, error
+    )
+    assert line.startswith("published copy OK")
+
+
+def test_report_reads_the_publish_error_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(job_health, "task_results", lambda: {})
+    (tmp_path / "data" / "logs").mkdir(parents=True)
+    _error(
+        tmp_path / "data" / "logs",
+        "2026-10-01T11:00:00+00:00",
+        suspended=True,
+        error_type="BlobStoreSuspendedError",
+    )
+    lines = job_health.report(tmp_path / "no.db", NOW, repo=tmp_path)
+    assert lines[-2].startswith("WARN published copy: Vercel suspended the Blob store")

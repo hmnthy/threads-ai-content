@@ -56,6 +56,7 @@ def _never_publish_for_real(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     monkeypatch.setattr(publish_module, "ENV_FILE", tmp_path / "no-such.env")
     monkeypatch.setattr(publish_module, "vercel_upload", _refuse_real_upload)
     monkeypatch.setattr(publish_module, "STATE_PATH", tmp_path / "publish_state.json")
+    monkeypatch.setattr(publish_module, "ERROR_PATH", tmp_path / "publish_error.json")
 
 
 async def _refuse_real_token_refresh(current_token: str) -> object:

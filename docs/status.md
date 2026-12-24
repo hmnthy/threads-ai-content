@@ -52,9 +52,9 @@
 
 ## Số liệu nhanh
 
-- 163 root post · 1.475 reply của tác giả (385 self_continuation · 716 author_answer · 374 outbound — ADR-0004) · 10 cluster (nhiễu 41% — lần gom 2026-10-20; số sống: `GET /pipeline/summary`) · 1670 test pass
+- 163 root post · 1.475 reply của tác giả (385 self_continuation · 716 author_answer · 374 outbound — ADR-0004) · 10 cluster (nhiễu 41% — lần gom 2026-10-20; số sống: `GET /pipeline/summary`) · 1686 test pass
 - `pytest` đầy đủ ~6 phút trên laptop Windows; bộ `-m "not slow and not live"` (pre-commit) cũng ~6 phút vì chỉ bỏ vài test — mỗi lần mở git ~0,3 s trên Windows, ~1 ms trong WSL2 (đo 2026-11-05; nghi do Smart App Control, chưa tách riêng); CI Linux chạy bộ đó ~30 s
 
 ## Last checkpoint
 
-- Add the scope card for compressing the published DB copy — nhánh `fix/gzip-published-db` (2026-12-24)
+- Compress the published DB copy and flag a suspended Blob store — nhánh `fix/gzip-published-db` (2026-12-24)

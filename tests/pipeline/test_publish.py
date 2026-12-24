@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import gzip
 import inspect
 import json
 import sqlite3
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +16,7 @@ import pytest
 
 import src.db.schema as schema_module
 import src.pipeline.publish as publish_module
-from src.db.published import ROLLBACK_JOURNAL_FLAGS
+from src.db.published import GZIP_MAGIC, ROLLBACK_JOURNAL_FLAGS
 from src.db.schema import connect_readonly
 from src.pipeline.publish import PublishState, make_copy, publish, publish_after_job
 from src.pipeline.publish import vercel_upload as _real_vercel_upload
@@ -110,16 +112,21 @@ def test_publish_uploads_copy_and_writes_state(source_db: Path, tmp_path: Path) 
     state = publish(source_db, "db/threads.db", upload=upload, state_path=state_path)
 
     ((pathname, body, _),) = upload.calls
-    assert pathname == "db/threads.db"
+    assert pathname == "db/threads.db"  # giữ pathname cũ: API không phải đổi biến môi trường
+    assert body[:2] == GZIP_MAGIC  # bản tải lên là gzip, không phải SQLite trần
+    raw = gzip.decompress(body)
     uploaded = tmp_path / "uploaded.db"
-    uploaded.write_bytes(body)
+    uploaded.write_bytes(raw)
     assert _post_ids(uploaded) == ["post-1"]  # đúng là 1 DB đọc được, không phải file rỗng
-    assert state.size_bytes == len(body)
+    assert state.size_bytes == len(body)  # byte tải lên = đơn vị Blob tính Data Transfer
+    assert state.raw_size_bytes == len(raw)
+    assert state.size_bytes < state.raw_size_bytes
     assert state.latest_snapshot_at is not None
     assert state.latest_snapshot_at.startswith("2026-08-30T12:00")
     saved = json.loads(state_path.read_text(encoding="utf-8"))
     assert saved["published_at"] == state.published_at
     assert saved["latest_snapshot_at"] == state.latest_snapshot_at
+    assert saved["raw_size_bytes"] == state.raw_size_bytes
     assert list(state_path.parent.glob("*.tmp")) == []
 
 
@@ -233,6 +240,9 @@ def test_after_job_never_raises_and_does_not_repeat_the_job_traceback(
     assert "ConnectionError" in captured.err  # traceback của publish vào log của job
     assert "ingest exploded" not in captured.err  # không in lại lỗi của job (chain=False)
     assert not publish_module.STATE_PATH.exists()
+    error = json.loads(publish_module.ERROR_PATH.read_text(encoding="utf-8"))
+    assert error["error_type"] == "ConnectionError"
+    assert error["store_suspended"] is False
 
 
 def test_conftest_refuses_real_uploads(source_db: Path, env_file: Path) -> None:
@@ -273,7 +283,73 @@ def test_vercel_upload_pins_read_write_credentials(monkeypatch: pytest.MonkeyPat
     assert seen["kwargs"]["access"] == "private"
     assert seen["kwargs"]["allow_overwrite"] is True
     assert seen["kwargs"]["add_random_suffix"] is False
-    assert seen["kwargs"]["content_type"] == "application/vnd.sqlite3"  # mặc định: bản sao SQLite
+    assert seen["kwargs"]["content_type"] == "application/gzip"  # mặc định: bản sao SQLite nén
     _real_vercel_upload("rag-demo/common.json", b"{}", FAKE_TOKEN, content_type="application/json")
     assert seen["pathname"] == "rag-demo/common.json"
     assert seen["kwargs"]["content_type"] == "application/json"
+
+
+def test_after_job_records_a_suspended_store(
+    source_db: Path,
+    env_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # lỗi thật của SDK khi Vercel khoá kho (sự cố 2026-11-20 → 25) — dùng chính lớp của SDK để
+    # test gãy nếu phiên bản ghim đổi mã lỗi `store_suspended`
+    from vercel.blob.errors import BlobStoreSuspendedError
+
+    def suspended(pathname: str, body: bytes, token: str | None = None) -> None:
+        raise BlobStoreSuspendedError()
+
+    monkeypatch.setattr(publish_module, "vercel_upload", suspended)
+
+    assert publish_after_job(source_db) is None
+
+    error = json.loads(publish_module.ERROR_PATH.read_text(encoding="utf-8"))
+    assert error == {
+        "failed_at": error["failed_at"],
+        "error_type": "BlobStoreSuspendedError",
+        "code": "store_suspended",
+        "store_suspended": True,
+    }
+    assert not publish_module.STATE_PATH.exists()
+    assert "publish: FAILED" in capsys.readouterr().out
+
+
+def test_describe_error_recognises_suspension_by_code_or_class() -> None:
+    now = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
+
+    class CodeOnlyError(Exception):
+        code = "store_suspended"
+
+    class BlobStoreSuspendedError(Exception):  # cùng tên lớp, không có `code`
+        pass
+
+    class OtherCodeError(Exception):
+        code = 403  # không phải chuỗi → bỏ qua
+
+    assert publish_module.describe_error(CodeOnlyError(), now).store_suspended is True
+    assert publish_module.describe_error(BlobStoreSuspendedError(), now).store_suspended is True
+    other = publish_module.describe_error(OtherCodeError(), now)
+    assert other.store_suspended is False and other.code is None
+    assert other.failed_at == "2026-12-24T10:00:00+00:00"
+
+
+def test_after_job_survives_a_failure_to_record_the_error(
+    source_db: Path,
+    env_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(publish_module, "vercel_upload", FakeUpload(fail=True))
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    (blocked / "keep").write_text("x", encoding="utf-8")  # thư mục không rỗng: os.replace lỗi
+    monkeypatch.setattr(publish_module, "ERROR_PATH", blocked)
+
+    assert publish_after_job(source_db) is None  # vẫn không raise
+
+    assert "could not record the error" in capsys.readouterr().out
+    assert blocked.is_dir()

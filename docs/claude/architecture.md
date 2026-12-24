@@ -91,13 +91,23 @@ SQLite data/threads.db ◄──(hằng ngày 12:30: src/pipeline/nlp_cluster_jo
 |---|---|---|
 | Trang công khai | Vercel project `unthreaded`, root `src/dashboard` → **https://unthreaded-analytics.vercel.app** (`unthreaded-psi.vercel.app` chuyển 301 về đây) | Next.js; landing fetch phía server, 3 tab fetch trong trình duyệt |
 | API công khai | Vercel project `unthreaded-api`, root repo, preset FastAPI → https://unthreaded-api.vercel.app | `src/main.py` chỉ đọc; gói = `[project].dependencies` (Vercel chạy `uv sync --no-dev` từ `uv.lock`), ~203 MiB / 500 MB — `tests/test_api_bundle.py` |
-| Bản sao DB | Vercel Blob `unthreaded-db` (Private, Paris `cdg1`), pathname `threads.db` | Laptop ghi sau mỗi job; API tải về thư mục tạm, mở `mode=ro` (`src/db/published.py`) |
+| Bản sao DB | Vercel Blob `unthreaded-db` (Private, Paris `cdg1`), pathname `threads.db` | Laptop ghi sau mỗi job, **nén gzip**; API tải về thư mục tạm, giải nén nếu 2 byte đầu là `1f 8b`, mở `mode=ro` (`src/db/published.py`) |
 | File demo RAG | Cùng Blob, pathname `rag-demo/common.json` (ADR-0037 D3) | Laptop ghi tay (`scripts/rag_demo_build.py publish`, sau `live-check`); API `GET /rag-demo/common` phát nguyên file, giữ trong bộ nhớ (`src/db/published_demo.py`) |
 | Job | Laptop (Task Scheduler, ADR-0013/0017) | Snapshot 4h + NLP 12:30; bước cuối `publish_after_job()`; `job_health` có dòng "published copy" |
 
 Code deploy tự động: mỗi commit vào `main` → Vercel build lại cả 2 project (Git integration). Số liệu đi đường riêng
 (publish từ laptop) → trang công khai mới bằng lần publish gần nhất; laptop ngủ/tắt → số đứng yên (rủi ro chấp nhận,
 ADR-0025). Landing ghi mốc "Data as of …" (`UI-0025-published-snapshot`).
+
+**Hạn mức Blob Data Transfer.** Mỗi lần API khởi động nguội (và mỗi lần có bản mới) tải trọn bản sao; gói Hobby trần
+10 GB / 30 ngày, vượt trần thì Vercel khoá kho (`store_suspended`) → API không tải được, trang trống (sự cố
+2026-11-20 → 25: bản sao 12,35 MB × ≈ 810 lần tải). Từ PR nén (2026-12-24): bản sao tải lên là gzip mức 9, giữ
+pathname `threads.db` (không đổi biến môi trường) — đo 2026-12-24 15,44 MB → 4,54 MB; API mới nhận cả bản nén lẫn
+chưa nén theo 2 byte đầu. Tương thích chỉ một chiều: **deploy API trước khi thư mục chính kéo code publish mới**; làm
+ngược lại, hay rollback API về trước PR này khi Blob đã giữ bản nén, thì API cũ từ chối bản nén (instance ấm giữ bản
+cũ, instance nguội trả 503). `job_health` báo riêng khi
+kho bị khoá (`data/logs/publish_error.json`, chỉ tính lỗi sau lần publish thành công gần nhất) thay vì chỉ "stale".
+File demo RAG chưa nén (2,14 MB → 0,68 MB nếu nén; chỉ tải khi mở `/rag-pipeline`, đa số lần hỏi lại trả 304).
 
 **Biến môi trường**
 

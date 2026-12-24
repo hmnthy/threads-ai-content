@@ -3,6 +3,8 @@ HTTP giả bằng `httpx.MockTransport` bơm vào `PublishedDb.transport` — kh
 
 from __future__ import annotations
 
+import gzip
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -350,3 +352,72 @@ def test_connect_readonly_never_creates_missing_file(tmp_path: Path) -> None:
     with pytest.raises(sqlite3.OperationalError):
         connect_readonly(missing)
     assert not missing.parent.exists()
+
+
+# --- bản sao nén gzip (bước publish nén từ 2026-12 để giảm Blob Data Transfer) ---
+
+
+def test_gzip_copy_is_decompressed_and_served(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw = _sqlite_bytes(tmp_path, "a.db", "v1")
+    body = gzip.compress(raw, mtime=0)
+    db = _db(tmp_path, FakeBlob(body))
+
+    with caplog.at_level(logging.INFO, logger=published_module.__name__):
+        db.ensure("t")
+
+    assert db.local_path.read_bytes() == raw  # file phục vụ là SQLite đã giải nén, không phải gzip
+    assert _served_marker(db) == "v1"
+    assert list(db.local_dir.glob("*.part")) == []  # cả file tải về lẫn file giải nén được dọn
+    assert f"gzip {len(body)} bytes" in caplog.text
+
+
+def test_switch_from_uncompressed_to_gzip_copy(tmp_path: Path) -> None:
+    # chuyển tiếp: API đang phục vụ bản chưa nén, laptop bắt đầu publish bản nén → trang không trống
+    clock = Clock()
+    blob = FakeBlob(_sqlite_bytes(tmp_path, "a.db", "v1"))
+    db = _db(tmp_path, blob, clock)
+    db.ensure("t")
+
+    blob.body, blob.etag = gzip.compress(_sqlite_bytes(tmp_path, "b.db", "v2")), '"v2"'
+    clock.t += REVALIDATE_S
+    db.ensure("t")
+
+    assert _served_marker(db) == "v2"
+    assert list(db.local_dir.glob("*.part")) == []
+
+
+@pytest.mark.parametrize(
+    "make_body",
+    [
+        pytest.param(lambda raw: published_module.GZIP_MAGIC + b"garbage", id="corrupt-gzip"),
+        pytest.param(lambda raw: gzip.compress(raw)[:-200], id="truncated-gzip"),
+        pytest.param(lambda raw: gzip.compress(b"<html>error</html>"), id="gzip-of-non-sqlite"),
+        pytest.param(
+            lambda raw: gzip.compress(raw[:18] + b"\x02\x02" + raw[20:]), id="gzip-of-wal-copy"
+        ),
+    ],
+)
+def test_bad_gzip_never_replaces_good_copy(tmp_path: Path, make_body: object) -> None:
+    assert callable(make_body)
+    clock = Clock()
+    blob = FakeBlob(_sqlite_bytes(tmp_path, "a.db", "v1"))
+    db = _db(tmp_path, blob, clock)
+    db.ensure("t")
+
+    blob.body, blob.etag = make_body(_sqlite_bytes(tmp_path, "b.db", "v2")), '"v2"'
+    clock.t += REVALIDATE_S
+    db.ensure("t")
+
+    assert _served_marker(db) == "v1"
+    assert list(db.local_dir.glob("*.part")) == []
+
+
+def test_bad_gzip_on_first_load_raises_unavailable(tmp_path: Path) -> None:
+    db = _db(tmp_path, FakeBlob(published_module.GZIP_MAGIC + b"garbage"))
+
+    with pytest.raises(PublishedDbUnavailableError):
+        db.ensure("t")
+    assert not db.local_path.exists()
+    assert list(db.local_dir.glob("*.part")) == []
