@@ -1322,3 +1322,15 @@ pattern = 'seed[^.]*?(?<!same data )\balways (?:shows?|gives?) the same'
 why = "Seed cố định chỉ cho cùng kết quả trên cùng dữ liệu; topic gom cụm lại mỗi ngày nên số trên trang vẫn đổi"
 fix = "Viết 'the seed is fixed, so the same data give the same …'"
 paths = ["src/**", "docs/claude/**", "README*.md"]
+
+[[forbid]]
+id = "ADR0044-old-eval-plan"
+adr = "0044"
+# ADR-0044 chốt cách chấm tìm kiếm: ngưỡng khoá sau dev và trước khi mở test (không phải "sau baseline đầu"), bộ câu hỏi
+# ~100 câu có đáp án + 40 câu không có đáp án (không phải 30–50 câu tự soạn). Bắt đúng 2 cụm cũ của roadmap; ca miss là
+# câu đúng cùng từ khoá. Sổ audit UI là ghi chép lịch sử. Test hit/miss: tests/scripts/test_consistency.py
+pattern = 'chốt sau baseline đầu|30[–-]50 câu tự soạn'
+why = "Từ ADR-0044: ngưỡng sửa được sau dev, khoá trước khi mở test; ~100 câu có đáp án (dev 30, test 70)"
+fix = "Ghi 'tạm: sửa được sau dev, khoá trước khi mở test (ADR-0044)' / '~100 câu có đáp án, dev 30 / test 70'"
+paths = ["docs/**", "src/**", "scripts/**", "tests/**", "README*.md", "CLAUDE.md"]
+allow = ["docs/decisions/**", "docs/design/ui-contract-audit.md", "tests/scripts/test_consistency.py"]
