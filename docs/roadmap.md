@@ -72,7 +72,7 @@ Thứ tự: `0 → A1 → B → A2–A6 → G → H → C → D0 → (D ∥ E) �
 - Lưu trong SQLite hiện có: `kb_documents`, `kb_chunks`, FTS5 `unicode61` giữ dấu tiếng Việt; dense = numpy cosine brute-force sau interface `VectorIndex` (sqlite-vec khi dữ liệu lớn).
 - Truy xuất: BM25 top50 + dense top50 → RRF → rerank `bge-reranker-v2-m3` → top-k kèm nguồn.
 - Cập nhật tăng dần: `run_job.sh kb` sau ingest, embed lại theo hash, dọn chunk mồ côi, ghi `kb_builds`.
-- Eval: gold set câu hỏi follower thật (loại chính cặp qa đó khỏi index lúc eval) + 30–50 câu tự soạn; recall@5/10, MRR@10, nDCG@10, bootstrap CI.
+- Eval (luật đầy đủ: ADR-0044): ~100 câu có đáp án — câu hỏi follower thật (loại chính cặp qa đó khỏi index lúc eval) + câu tự soạn — chia dev 30 / test 70, thêm bản bỏ dấu của mọi câu tiếng Việt; 40 câu không có đáp án (dev 12 / test 28). Chỉ số chính nDCG@10 (nhãn 0–2), cổng recall@10, phụ MRR@10 và recall@5; bootstrap CI theo cặp. Test chỉ mở một lần, sau khi khoá cấu hình và ngưỡng.
 - Skill `/kb-eval` (chạy eval truy xuất, so với run trước trong registry) — tạo cùng phase này, không tạo trước khi KB tồn tại.
 - API `GET /kb/search?q&k&mode&rerank`, `/kb/stats`, `/research/runs`. Dashboard `/kb`, `/research` — không hiển thị nguyên văn bình luận follower.
 
@@ -80,7 +80,7 @@ Thứ tự: `0 → A1 → B → A2–A6 → G → H → C → D0 → (D ∥ E) �
 
 1. D0 xong; 100% root + cặp qa hợp lệ đã index; đã rà soát privacy.
 2. ≥13/14 job hằng ngày xanh; độ trễ index < 26h.
-3. Hybrid+rerank: recall@10 ≥ 0.80, nDCG@10 ≥ 0.60 (tạm, chốt sau baseline đầu); cận dưới CI > BM25-only; không regression 2 tuần.
+3. Cổng tìm kiếm (ADR-0044), chấm trên test: hybrid + rerank đạt recall@10 ≥ 0.80, nDCG@10 ≥ 0.60 (tạm: sửa được sau dev, khoá trước khi mở test); cận dưới CI 95 % của hiệu nDCG@10 so với BM25 > 0; mức tụt ở câu bỏ dấu, tỉ lệ trả lời nhầm và từ chối nhầm trong ngưỡng chốt sau dev, trước test. Thêm: không regression 2 tuần, theo dõi trên dev.
 4. Top-10 nhóm câu hỏi RQ-07 đều có tài liệu, hoặc ghi rõ là lỗ hổng.
 5. KB explorer chạy thật; có data card + model card; RQ-01/03/09 đã viết.
 6. Có bản nháp plan đánh giá answer faithfulness (câu trả lời chatbot trung thực với nguồn).

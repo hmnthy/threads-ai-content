@@ -1809,6 +1809,19 @@ LEARNED_RULES = [
         '"p-values: the seed is fixed so the page always shows the same numbers.",',
         '"p-values: the seed is fixed, so the same data always give the same p-values.",',
     ),
+    # ADR-0044: ngưỡng khoá trước khi mở test, cỡ bộ câu hỏi mới; ca miss là câu đúng cùng từ khoá
+    (
+        "ADR0044-old-eval-plan",
+        "docs/roadmap.md",
+        "3. recall@10 ≥ 0.80, nDCG@10 ≥ 0.60 (tạm, chốt sau baseline đầu)",
+        "3. recall@10 ≥ 0.80 (tạm: đo baseline trên dev, chốt trước khi mở test)",
+    ),
+    (
+        "ADR0044-old-eval-plan",
+        "docs/roadmap.md",
+        "- Eval: câu hỏi follower thật + 30–50 câu tự soạn",
+        "- Eval: ~100 câu có đáp án, gồm câu follower thật và câu tự soạn",
+    ),
 ]
 
 

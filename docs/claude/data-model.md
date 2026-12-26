@@ -647,7 +647,7 @@ Sau khi bỏ câu trả lời follower khỏi `full_text`, chạy lại đúng t
 
 Đích đến của dự án (ADR-0001): một **knowledge base** (cơ sở tri thức) tra cứu được, cập nhật liên tục, gồm bài đăng của kênh và câu trả lời của tác giả cho câu hỏi follower. Thiết kế đầy đủ tại `docs/roadmap.md` Phase E:
 1. **Retrieval**: hybrid BM25 + dense → RRF → cross-encoder rerank → top-k, kèm nguồn (permalink)
-2. **Eval**: gold set từ cặp (câu hỏi follower, câu trả lời tác giả) thật — recall@k, MRR, nDCG, bootstrap CI
+2. **Eval** (chưa chạy; luật chốt trước ở ADR-0044): câu hỏi follower thật + câu tự soạn, tách dev / test; chỉ số chính nDCG@10 (nhãn 0–2 theo content unit hoặc cặp hỏi–đáp), cổng recall@10, bootstrap CI theo cặp so với BM25; đo riêng câu bỏ dấu và câu không có đáp án
 3. **Generation** (chatbot) — CHỈ sau khi KB đạt cổng chất lượng (roadmap Phase F), không làm trước
 
 **Demo trước KB (ADR-0037):** trang `/rag-pipeline` minh hoạ cơ chế truy xuất trên 19 content unit đóng băng (đóng băng
